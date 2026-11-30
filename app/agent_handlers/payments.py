@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from app.agent_rules.payments import _quoted_iphone_installment_request
-
 from app.agent import (
     AgentDecision,
     Any,
@@ -63,6 +61,7 @@ from app.agent import (
     _requested_installments,
     _requested_iphone_model_keys,
     _selected_catalog_option_context_for_installment,
+    _without_installment_count_list,
     format_brl,
     format_installment_rates,
     format_installment_table,
@@ -71,6 +70,21 @@ from app.agent import (
     simulate_installment_balance,
     simulate_installment_table_with_entry,
 )
+from app.agent_rules.payments import (
+    _quoted_iphone_installment_request,
+    _recent_priced_catalog_options,
+)
+
+
+def _single_installment_count(text: str) -> int | None:
+    normalized = _normalize(text)
+    if (
+        _installment_table_limit(text) is not None
+        or _without_installment_count_list(normalized) != normalized
+        or len(re.findall(r"\b(?:1[0-8]|[1-9])\s*(?:x|vezes)\b", normalized)) > 1
+    ):
+        return None
+    return _requested_installments(text)
 
 
 def _installment_table_limit(
@@ -146,7 +160,9 @@ async def _try_quoted_iphone_installments(
         return AgentDecision(reply=intro, confidence="high")
 
     table = format_installment_table(
-        confirmed[0][1], max_installments=_installment_table_limit(text, history)
+        confirmed[0][1],
+        installments=_single_installment_count(text),
+        max_installments=_installment_table_limit(text, history),
     )
     _, _, details = table.partition("\n")
     return AgentDecision(reply=f"{intro}\n\n{details}", confidence="high")
@@ -157,6 +173,19 @@ async def _try_installment_rate_question(
     text: str,
     history: list[dict[str, str]] | None = None,
 ) -> AgentDecision | None:
+    normalized = _normalize(text)
+    if re.search(
+        r"\b(?:adiant\w*|antecip\w*)\s+(?:(?:as|os|uma|duas|todas|umas|algumas|\d+)\s+)*parcelas?\b",
+        normalized,
+    ):
+        return AgentDecision(
+            reply=(
+                "Se você antecipar as parcelas depois da compra, o desconto depende "
+                "das condições do emissor do cartão. Antes de antecipar, confira "
+                "no app do cartão ou com o emissor se haverá desconto e qual será o valor."
+            ),
+            confidence="high",
+        )
     if not _is_installment_rate_question(text):
         return None
     if (
@@ -659,7 +688,8 @@ async def _try_multi_model_installment_tables(
     text: str,
     history: list[dict[str, str]] | None,
 ) -> AgentDecision | None:
-    queries = _multi_model_installment_queries(text, history)
+    offered_options = _recent_priced_catalog_options(text, history)
+    queries = offered_options or _multi_model_installment_queries(text, history)
     if not queries:
         return None
     method = getattr(self.cache, "simulate_all_installments", None)
@@ -670,13 +700,21 @@ async def _try_multi_model_installment_tables(
     references: list[str] = []
     all_found = True
     max_installments = _installment_table_limit(text, history)
+    installments = _single_installment_count(text)
     for query in queries:
         try:
             result = await method(query)
         except Exception:
             return None
         if result.get("encontrado"):
-            sections.append(format_installment_table(result, max_installments=max_installments))
+            if offered_options:
+                label = query.rsplit(" R$", 1)[0]
+                result = {**result, "nome": label, "capacidade": None}
+            sections.append(
+                format_installment_table(
+                    result, installments=installments, max_installments=max_installments
+                )
+            )
             continue
         if result.get("ambiguo"):
             ambiguous = _format_ambiguous_installment_decision(result)
@@ -786,12 +824,16 @@ async def _try_specific_installment(
         return None
     max_installments = _installment_table_limit(text, history)
 
-    query = _installment_context_query(text, history)
-    if not _has_installment_product_context(query):
-        return None
+    only_count = _single_installment_count(text)
+    if _requested_installments(text) is None and max_installments is None:
+        only_count = installments
+
     multiple_models = await self._try_multi_model_installment_tables(text, history)
     if multiple_models is not None:
         return multiple_models
+    query = _installment_context_query(text, history)
+    if not _has_installment_product_context(query):
+        return None
     method = getattr(self.cache, "simulate_all_installments", None)
     if not callable(method):
         return None
@@ -800,15 +842,10 @@ async def _try_specific_installment(
     except Exception:
         return None
     if result.get("encontrado"):
-        if re.search(
-            r"\b(?:faz(?:em)?|da)\s+em\s+\d{1,2}\s*(?:x|vezes)\b",
-            _normalize(text),
-        ):
-            rows = [row for row in result.get("parcelas", []) if row["vezes"] == installments]
-            if rows:
-                result = {**result, "parcelas": rows}
         return AgentDecision(
-            reply=format_installment_table(result, max_installments=max_installments),
+            reply=format_installment_table(
+                result, installments=only_count, max_installments=max_installments
+            ),
             confidence="high",
         )
     if result.get("ambiguo"):
@@ -822,6 +859,7 @@ async def _try_specific_installment(
         condition_tables = await self._try_ambiguous_condition_installment_tables(
             query,
             result,
+            installments=only_count,
             max_installments=max_installments,
         )
         if condition_tables is not None:
@@ -841,6 +879,7 @@ async def _try_ambiguous_condition_installment_tables(
     query: str,
     result: dict[str, Any],
     *,
+    installments: int | None = None,
     max_installments: int | None = None,
 ) -> AgentDecision | None:
     """Simulate both confirmed conditions when only condition is ambiguous."""
@@ -898,7 +937,10 @@ async def _try_ambiguous_condition_installment_tables(
             if battery is not None:
                 label += f" (bateria {float(battery):g}%)"
         sections.append(
-            f"{label}:\n{format_installment_table(table, max_installments=max_installments)}"
+            f"{label}:\n"
+            + format_installment_table(
+                table, installments=installments, max_installments=max_installments
+            )
         )
 
     return AgentDecision(

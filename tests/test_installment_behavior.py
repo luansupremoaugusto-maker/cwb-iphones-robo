@@ -1182,12 +1182,12 @@ async def test_installment_followup_uses_current_condition_not_previous_table(
 
 
 @pytest.mark.parametrize(
-    ("message", "expected_limit"),
-    [("Quanto fica em 10x?", 18), ("Consegue simular em até 10x?", 10)],
+    ("message", "includes_smaller_counts"),
+    [("Quanto fica em 10x?", False), ("Consegue simular em até 10x?", True)],
 )
 @pytest.mark.asyncio
 async def test_installment_followup_after_ready_stock_question_uses_offered_macbook_neo(
-    tmp_path, message, expected_limit,
+    tmp_path, message, includes_smaller_counts,
 ):
     cache, settings = build_cache(tmp_path)
     cache.items = []
@@ -1244,8 +1244,8 @@ async def test_installment_followup_after_ready_stock_question_uses_offered_macb
     assert "Parcelamento do MacBook Neo 2026 13 256 GB" in decision.reply
     assert "Preço à vista: R$ 4.800,00" in decision.reply
     assert "10x de R$" in decision.reply
-    assert "1x de R$" in decision.reply
-    assert ("11x de R$" in decision.reply) == (expected_limit == 18)
+    assert ("1x de R$" in decision.reply) == includes_smaller_counts
+    assert "11x de R$" not in decision.reply
 
 
 @pytest.mark.parametrize(

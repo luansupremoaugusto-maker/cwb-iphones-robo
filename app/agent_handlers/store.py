@@ -24,6 +24,7 @@ from app.agent import (
     _has_visit_time_reference,
     _installment_context_query,
     _is_appointment_followup,
+    _is_accessory_inclusion_question,
     _is_business_weekday,
     _is_current_date_request,
     _is_delivery_fee_request,
@@ -401,7 +402,7 @@ async def _try_warranty(
             if items:
                 kind = "sealed" if _is_sealed_item(items[0]) else "seminovo"
 
-    include_accessories = "acompanha" in normalized
+    include_accessories = "acompanha" in normalized or _is_accessory_inclusion_question(text)
     if kind == "sealed":
         reply = self.faq.get("garantia_lacrados") or (
             "Produtos novos lacrados têm garantia de 1 ano pela Apple."

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from app.adapters.catalog_cache import _canonicalize_reversed_iphone_models
 from app.agent import (
     AgentDecision,
     Any,
@@ -1671,12 +1672,55 @@ def _installment_context_query(
         ).strip()
     ).strip()
 
+def _recent_priced_catalog_options(
+    text: str,
+    history: list[dict[str, str]] | None,
+) -> tuple[str, ...]:
+    """Recover the exact iPhone options referred to by a plural payment question."""
+    normalized = _normalize(text)
+    if not _requested_installments(text) or _has_product_reference(normalized):
+        return ()
+    if not re.search(
+        r"\b(?:deles|delas|de todos|de todas|os dois|as duas|ambos|ambas|cada um|cada uma)\b",
+        normalized,
+    ):
+        return ()
+
+    for entry in reversed((history or [])[-8:]):
+        content = entry.get("content", "")
+        if entry.get("role") == "user" and _has_product_reference(_normalize(content)):
+            break
+        if entry.get("role") != "assistant":
+            continue
+        options = []
+        for line in content.splitlines():
+            if not re.match(r"^\s*[•*-]\s*iphone\b", line, flags=re.IGNORECASE):
+                continue
+            fields = re.split(r"\s+—\s+", line.strip().lstrip("•*- ").strip())
+            if len(fields) < 5 or not re.match(r"^R\s*\$", fields[4]):
+                continue
+            name, color, capacity, condition, price_and_battery = fields[:5]
+            if len(_requested_iphone_model_keys(name)) != 1:
+                continue
+            battery = _requested_battery_health(price_and_battery)
+            details = [name, capacity, condition, color]
+            if battery is not None:
+                details.append(f"bateria {battery:g}%")
+            details.append(price_and_battery.split("|", 1)[0].strip())
+            options.append(" ".join(details))
+        if options:
+            return tuple(dict.fromkeys(options))
+        if _has_product_reference(_normalize(content)):
+            break
+    return ()
+
+
 def _multi_model_installment_queries(
     text: str,
     history: list[dict[str, str]] | None,
 ) -> tuple[str, ...]:
     """Split a multi-model installment request while keeping each model's details."""
-    normalized = _normalize(text)
+    normalized = _canonicalize_reversed_iphone_models(_normalize(text))
     requested_models = _requested_iphone_model_keys(normalized)
     if len(requested_models) <= 1:
         return ()

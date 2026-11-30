@@ -309,3 +309,25 @@ async def test_rate_prompt_followup_calculates_model_without_handoff(tmp_path):
     assert "1x de" in decision.reply
     assert "18x de" in decision.reply
     assert "atendente" not in decision.reply.lower()
+
+
+@pytest.mark.asyncio
+async def test_advancing_card_installments_depends_on_the_issuer(tmp_path):
+    agent = build_rate_agent(tmp_path)
+    history = [
+        {"role": "user", "content": "Quanto fica em 10x no cartão?"},
+        {
+            "role": "assistant",
+            "content": (
+                "Parcelamento do IPHONE 14 PLUS 128GB\n"
+                "10x de R$ 256,85 (total R$ 2.568,49)\n"
+                "Valores calculados para pagamento no cartão de crédito."
+            ),
+        },
+    ]
+
+    decision = await agent.respond("Se adiantar as parcelas os juros cai?", history=history)
+
+    assert "emissor do cartão" in decision.reply
+    assert "confira no app" in decision.reply
+    assert not decision.handoff

@@ -363,17 +363,52 @@ async def _try_iphone_battery_options(
     )
 
 
+_BATTERY_ORIGINALITY_CLARIFICATION_REPLY = (
+    "O cadastro não informa se a bateria é original ou se já foi trocada. "
+    "Qual modelo e capacidade você quer consultar para eu verificar a saúde cadastrada?"
+)
+
+
 async def _try_battery_detail(
     self,
     text: str,
     history: list[dict[str, str]] | None,
 ) -> AgentDecision | None:
-    if not _is_battery_detail_request(text) or _is_product_availability_request(
-        text,
-        history=history,
+    previous = (history or [{}])[-1]
+    if (
+        previous.get("role") == "assistant"
+        and previous.get("content") == _BATTERY_ORIGINALITY_CLARIFICATION_REPLY
+        and (selection := re.fullmatch(
+            r"(?:o\s+)?(?:iphone\s*)?"
+            r"(?P<model>\d{1,2}(?:\s*(?:e|pro\s+max|pro|plus|mini|air))?)"
+            r"\s+(?:de\s+)?(?P<capacity>(?:64|128|256|512)\s*(?:gb)?|[12]\s*tb)[.!?]*",
+            _normalize(text),
+        ))
     ):
-        return None
-    query = _battery_detail_context_query(text, history)
+        model = selection["model"]
+        capacity = selection["capacity"].strip()
+        if capacity.isdecimal():
+            capacity += " GB"
+        query = f"iPhone {model} {capacity}"
+    else:
+        if not _is_battery_detail_request(text) or _is_product_availability_request(
+            text,
+            history=history,
+        ):
+            return None
+        query = _battery_detail_context_query(text, history)
+        if query is None and re.fullmatch(
+            r"(?:e\s+)?(?:a\s+)?bateria\s+(?:e|esta)\s+original[.!?]*",
+            _normalize(text),
+        ):
+            context = _customer_product_request_context_query(text, history)
+            models = _requested_iphone_model_keys(context)
+            capacities = _requested_capacity_keys(context)
+            if len(models) == 1 and len(capacities) == 1:
+                number, variant = models[0]
+                query = f"iPhone {number} {variant} {capacities[0]}".strip()
+            elif models or _has_recent_catalog_product_context(history):
+                return AgentDecision(reply=_BATTERY_ORIGINALITY_CLARIFICATION_REPLY, confidence="high")
     if not query:
         return None
     try:

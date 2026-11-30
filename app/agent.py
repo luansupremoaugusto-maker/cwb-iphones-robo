@@ -3787,9 +3787,19 @@ class AgentService:
         if installment_rate_decision is not None:
             return protect_customer_decision(installment_rate_decision)
 
+        if _is_warranty_request(text) and _is_accessory_inclusion_question(text):
+            combined_policy_decision = await self._try_warranty(text, history)
+            if combined_policy_decision is not None:
+                return protect_customer_decision(combined_policy_decision)
+
         accessory_inclusion_decision = self._try_accessory_inclusion_information(text, history)
         if accessory_inclusion_decision is not None:
             return protect_customer_decision(accessory_inclusion_decision)
+
+        if not (_is_specific_installment_request(text) or _is_full_installment_request(text)):
+            battery_detail_decision = await self._try_battery_detail(text, history)
+            if battery_detail_decision is not None:
+                return protect_customer_decision(battery_detail_decision)
 
         rate_followup_decision = await self._try_rate_model_followup(text, history)
         if rate_followup_decision is not None:
@@ -3924,10 +3934,6 @@ class AgentService:
         )
         if catalog_product_decision is not None:
             return protect_customer_decision(catalog_product_decision)
-
-        battery_detail_decision = await self._try_battery_detail(text, history)
-        if battery_detail_decision is not None:
-            return protect_customer_decision(battery_detail_decision)
 
         availability_decision = await self._try_available_products(text)
         if availability_decision is not None:
@@ -4436,13 +4442,16 @@ class AgentService:
         query: str,
         result: dict[str, Any],
         *,
+        installments: int | None = None,
         max_installments: int | None = None,
     ) -> AgentDecision | None:
         """Simulate both confirmed conditions when only condition is ambiguous."""
         from app.agent_handlers.payments import (
             _try_ambiguous_condition_installment_tables as _agent_handler,
         )
-        return await _agent_handler(self, query, result, max_installments=max_installments)
+        return await _agent_handler(
+            self, query, result, installments=installments, max_installments=max_installments
+        )
 
     async def _try_full_installment_table(
         self,

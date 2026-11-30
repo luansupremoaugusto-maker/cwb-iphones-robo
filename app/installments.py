@@ -201,14 +201,16 @@ def format_installment_result(result: dict[str, Any]) -> str:
 
 
 def format_installment_table(
-    result: dict[str, Any], *, max_installments: int | None = None
+    result: dict[str, Any], *, installments: int | None = None, max_installments: int | None = None
 ) -> str:
-    """Monta a mensagem para WhatsApp até o limite solicitado ou até 18x."""
+    """Monta a mensagem para WhatsApp com a parcela ou o limite solicitado."""
     if not result.get("encontrado"):
         return str(result.get("motivo") or "Não foi possível calcular o parcelamento.")
 
     lines = _format_header(result)
     for row in result.get("parcelas", []):
+        if installments is not None and row["vezes"] != installments:
+            continue
         if max_installments is not None and row["vezes"] > max_installments:
             continue
         lines.append(
