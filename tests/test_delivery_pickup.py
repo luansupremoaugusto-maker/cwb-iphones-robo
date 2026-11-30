@@ -9,6 +9,7 @@ import pytest
 import app.agent as agent_module
 from app.adapters.catalog_cache import StoreCatalogCache
 from app.agent import AgentService
+from app.agent_rules.store import _is_delivery_or_pickup_request
 from app.config import Settings
 from app.faq import FAQStore
 from app.schemas import InventoryItem
@@ -52,6 +53,13 @@ PRODUCT_CONTEXT = (
     "No momento, temos somente essa opção disponível: iPhone 13 Pro Max 256GB "
     "Verde Alpino, seminovo, com 90% de bateria, por R$ 3.160,00. 😊"
 )
+
+
+def test_ready_stock_phrase_does_not_count_as_a_shipping_request():
+    assert not _is_delivery_or_pickup_request("Preciso a pronta entrega mesmo")
+    assert _is_delivery_or_pickup_request(
+        "Tem iPhone 17e à pronta entrega? Vocês fazem entrega em Colombo?"
+    )
 
 
 @pytest.mark.asyncio

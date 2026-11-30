@@ -1277,10 +1277,18 @@ def _is_catalog_delivery_timing_decline(
     history: list[dict[str, str]] | None,
 ) -> bool:
     normalized = _normalize(text)
-    if (
-        not normalized
-        or "?" in (text or "")
-        or not re.search(
+    if not normalized or "?" in (text or ""):
+        return False
+
+    ready_stock_decline = re.fullmatch(
+        r"(?:entendi[\s,.!]+)?(?:pior\s+que\s+)?"
+        r"preciso\s+(?:que\s+seja\s+)?(?:a\s+)?pronta\s+entrega(?:\s+mesmo)?[\s,.!]+"
+        r"nao\s+(?:da\s+(?:pra|para)|posso|consigo)\s+esperar"
+        r"(?:[\s,.!]+(?:muit[oa]\s+)?obrigad[oa](?:\s+mesmo\s+assim)?)?[\s,.!]*",
+        normalized,
+    )
+    if not ready_stock_decline and (
+        not re.search(
             r"\b(?:por\s+encomenda\s+)?(?:nao\s+)?(?:vai\s+)?"
             r"(?:chega(?:r)?\s+a\s+tempo|dar\s+tempo)\b",
             normalized,

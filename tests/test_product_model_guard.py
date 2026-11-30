@@ -2835,6 +2835,30 @@ async def test_contextual_ready_stock_followup_keeps_model_and_closes_order_decl
 
 
 @pytest.mark.asyncio
+async def test_ready_stock_urgency_declines_iphone_order_without_shipping_reply(tmp_path):
+    agent = build_agent(tmp_path)
+    history = [
+        {"role": "user", "content": "Preciso de um iPhone 17e a pronta entrega vocês tem?"},
+        {
+            "role": "assistant",
+            "content": (
+                "O iPhone 17e novo lacrado não está à pronta entrega; temos por encomenda, "
+                "com prazo de 1 semana. É de 256 GB por R$ 4.600. Qual cor você prefere?"
+            ),
+        },
+    ]
+
+    decision = await agent.respond(
+        "entendi, pior que preciso a pronta entrega mesmo, não dá para esperar,. obrigada mesmo assim",
+        history=history,
+    )
+
+    assert decision.reply == "Entendo 😊 Por nada! Se precisar, estou à disposição."
+    assert not decision.handoff
+    assert not decision.product_references
+
+
+@pytest.mark.asyncio
 async def test_iphone_16e_sealed_inventory_is_ready_stock_in_contextual_replies(tmp_path):
     agent = build_agent(tmp_path)
     agent.cache.items = [
