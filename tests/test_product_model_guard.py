@@ -5945,6 +5945,67 @@ async def test_batched_three_pro_max_models_returns_all_units_and_separates_deli
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("has_14_pro", [True, False])
+async def test_explicit_pro_stock_alternatives_use_catalog_before_interpreter(
+    tmp_path, has_14_pro
+):
+    settings = Settings(google_sheets_enabled=False, mercado_cache_ttl_seconds=60)
+    cache = StoreCatalogCache(
+        EmptyMercadoClient(), settings, cache_path=tmp_path / "inventory.json"
+    )
+    cache.items = [
+        InventoryItem(
+            external_id=f"{generation}-pro-{capacity}",
+            name=f"iPhone {generation} Pro",
+            category="Celular",
+            capacity=f"{capacity}GB",
+            color="Preto",
+            source="mercado_phone",
+            condition="SEMINOVO",
+            availability="Disponível para venda",
+            quantity=1,
+            price_brl=2000 + generation * 100 + capacity,
+            search_text=f"iphone {generation} pro {capacity}gb preto seminovo",
+            photo_urls=[f"https://photos.example/{generation}-pro-{capacity}.jpg"],
+        )
+        for generation in ([14, 15] if has_14_pro else [15])
+        for capacity in (128, 256, 512)
+    ]
+    cache.last_refresh = time.time()
+    agent = AgentService(cache, FAQStore(settings.faq_file), settings, offline=True)
+    agent.offline = False
+    agent.agent = object()
+    agent.turn_interpreter = object()
+
+    async def unexpected_interpretation(*args, **kwargs):
+        pytest.fail("A pergunta explícita de estoque deve ser resolvida pelo catálogo")
+
+    agent._interpret_turn = unexpected_interpretation
+    question = "Você tem iphone 14 pro ou o 15 pro?"
+    history = [
+        {"role": "user", "content": "Oiee"},
+        {"role": "assistant", "content": "Oiee! 😊 Como podemos te ajudar?"},
+    ]
+    quote = await agent.respond(question, history=history)
+
+    assert not quote.handoff
+    assert set(quote.product_references) == {item.external_id for item in cache.items}
+    assert ("Não localizei opção disponível para iPhone 14 Pro" in quote.reply) is not has_14_pro
+
+    if has_14_pro:
+        photos = await agent.respond(
+            "Tem fotos??",
+            history=[
+                *history,
+                {"role": "user", "content": question},
+                {"role": "assistant", "content": quote.reply},
+            ],
+        )
+        assert {"14", "15"} <= {ref.split("-")[0] for ref in photos.product_references}
+        assert photos.image_urls
+
+
+@pytest.mark.asyncio
 async def test_multi_model_pro_max_request_returns_all_units_of_available_model(tmp_path):
     settings = Settings(google_sheets_enabled=False, mercado_cache_ttl_seconds=60)
     cache = StoreCatalogCache(
