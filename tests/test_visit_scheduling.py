@@ -883,6 +883,39 @@ async def test_available_now_after_today_visit_offer_reports_closed_on_saturday(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("message", "expected_reply", "handoff"),
+    [
+        ("Segunda no primeiro horário", "segunda-feira, 30/11/2026, às 09:00", True),
+        ("Sábado no primeiro horário", "loja fica fechada", False),
+    ],
+)
+async def test_first_visit_slot_after_store_hours_offer(
+    tmp_path, monkeypatch, message, expected_reply, handoff
+):
+    current = datetime(2026, 11, 29, 14, 50, tzinfo=ZoneInfo("America/Sao_Paulo"))
+    monkeypatch.setattr(agent_module, "_store_now", lambda: current)
+    agent = build_agent(tmp_path)
+
+    decision = await agent.respond(
+        message,
+        history=[
+            {"role": "user", "content": "Quais horários e dias disponíveis"},
+            {
+                "role": "assistant",
+                "content": (
+                    "Atendemos de segunda a sexta, das 9h às 18h, com horário marcado. "
+                    "Qual dia e horário entre segunda e sexta você prefere?"
+                ),
+            },
+        ],
+    )
+
+    assert decision.handoff is handoff
+    assert expected_reply in decision.reply
+
+
+@pytest.mark.asyncio
 async def test_visit_followup_with_closed_day_and_time_is_not_forwarded(
     tmp_path, monkeypatch
 ):

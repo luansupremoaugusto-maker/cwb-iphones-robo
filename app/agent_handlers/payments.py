@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from app.agent_rules.payments import _quoted_iphone_installment_request
+
 from app.agent import (
     AgentDecision,
     Any,
@@ -71,6 +73,25 @@ from app.agent import (
 )
 
 
+def _installment_table_limit(
+    text: str, history: list[dict[str, str]] | None = None
+) -> int | None:
+    for message in (
+        text,
+        *(item.get("content", "") for item in reversed(history or []) if item.get("role") == "user"),
+    ):
+        normalized = _normalize(message)
+        match = re.search(
+            r"\b(?:ate|no maximo)\s+(1[0-8]|[1-9])\s*(?:x|vezes|parcelas?)\b",
+            normalized,
+        )
+        if match:
+            return int(match.group(1))
+        if _requested_installments(message) is not None or _is_full_installment_request(message):
+            return None
+    return None
+
+
 def _condition_unavailable_installment_decision(
     result: dict[str, Any],
 ) -> AgentDecision | None:
@@ -85,6 +106,50 @@ def _condition_unavailable_installment_decision(
         ),
         confidence="medium",
     )
+
+
+async def _try_quoted_iphone_installments(
+    self, text: str, history: list[dict[str, str]] | None
+) -> AgentDecision | None:
+    selection = _quoted_iphone_installment_request(text, history)
+    if selection is None:
+        return None
+
+    price, options, comparison = selection
+    method = getattr(self.cache, "simulate_all_installments", None)
+    confirmed = []
+    if callable(method):
+        for query, label in options:
+            try:
+                result = await method(query)
+            except Exception:
+                continue
+            if result.get("encontrado") and result.get("preco_avista_brl") == price:
+                confirmed.append((label, result))
+
+    if not confirmed:
+        return AgentDecision(
+            reply=(
+                f"Não consegui confirmar o preço de {format_brl(price)} para as opções "
+                "da lista. Qual modelo você quer que eu consulte?"
+            ),
+            confidence="medium",
+        )
+
+    labels = "\n".join(f"• {label}" for label, _ in confirmed)
+    intro = f"Opções com preço confirmado de {format_brl(price)} à vista:\n{labels}"
+    if len(confirmed) > 1:
+        intro += "\nComo o preço é igual, as parcelas são as mesmas."
+    if len(confirmed) < len(options):
+        intro += "\nAs demais opções da lista precisam de nova confirmação."
+    if comparison and len(confirmed) > 1:
+        return AgentDecision(reply=intro, confidence="high")
+
+    table = format_installment_table(
+        confirmed[0][1], max_installments=_installment_table_limit(text, history)
+    )
+    _, _, details = table.partition("\n")
+    return AgentDecision(reply=f"{intro}\n\n{details}", confidence="high")
 
 
 async def _try_installment_rate_question(
@@ -604,13 +669,14 @@ async def _try_multi_model_installment_tables(
     sections: list[str] = []
     references: list[str] = []
     all_found = True
+    max_installments = _installment_table_limit(text, history)
     for query in queries:
         try:
             result = await method(query)
         except Exception:
             return None
         if result.get("encontrado"):
-            sections.append(format_installment_table(result))
+            sections.append(format_installment_table(result, max_installments=max_installments))
             continue
         if result.get("ambiguo"):
             ambiguous = _format_ambiguous_installment_decision(result)
@@ -657,6 +723,7 @@ async def _try_both_unit_installment_tables(
         return None
 
     sections: list[str] = []
+    max_installments = _installment_table_limit(text, history)
     for index, candidate in enumerate(candidates, start=1):
         name = str(candidate.get("nome") or "").strip()
         capacity = str(candidate.get("capacidade") or "").strip()
@@ -695,7 +762,8 @@ async def _try_both_unit_installment_tables(
             details.append(f"bateria {battery_value:g}%")
         details.append(format_brl(candidate_price))
         sections.append(
-            f"Opção {index} — {' — '.join(details)}\n{format_installment_table(table)}"
+            f"Opção {index} — {' — '.join(details)}\n"
+            f"{format_installment_table(table, max_installments=max_installments)}"
         )
 
     return AgentDecision(
@@ -716,6 +784,7 @@ async def _try_specific_installment(
         installments = _last_requested_installments(history)
     if installments is None:
         return None
+    max_installments = _installment_table_limit(text, history)
 
     query = _installment_context_query(text, history)
     if not _has_installment_product_context(query):
@@ -739,7 +808,7 @@ async def _try_specific_installment(
             if rows:
                 result = {**result, "parcelas": rows}
         return AgentDecision(
-            reply=format_installment_table(result),
+            reply=format_installment_table(result, max_installments=max_installments),
             confidence="high",
         )
     if result.get("ambiguo"):
@@ -753,6 +822,7 @@ async def _try_specific_installment(
         condition_tables = await self._try_ambiguous_condition_installment_tables(
             query,
             result,
+            max_installments=max_installments,
         )
         if condition_tables is not None:
             return condition_tables
@@ -770,6 +840,8 @@ async def _try_ambiguous_condition_installment_tables(
     self,
     query: str,
     result: dict[str, Any],
+    *,
+    max_installments: int | None = None,
 ) -> AgentDecision | None:
     """Simulate both confirmed conditions when only condition is ambiguous."""
     candidates = result.get("candidatos") or []
@@ -825,7 +897,9 @@ async def _try_ambiguous_condition_installment_tables(
             battery = by_condition[condition].get("saude_bateria")
             if battery is not None:
                 label += f" (bateria {float(battery):g}%)"
-        sections.append(f"{label}:\n{format_installment_table(table)}")
+        sections.append(
+            f"{label}:\n{format_installment_table(table, max_installments=max_installments)}"
+        )
 
     return AgentDecision(
         reply="\n\n".join(sections),
@@ -855,6 +929,7 @@ async def _try_full_installment_table(
         part for part in (text, image_description) if part and part.strip()
     )
     query = _installment_context_query(product_context, history)
+    max_installments = _installment_table_limit(text, history)
     try:
         result = await method(query)
     except Exception:
@@ -871,6 +946,7 @@ async def _try_full_installment_table(
             condition_tables = await self._try_ambiguous_condition_installment_tables(
                 query,
                 result,
+                max_installments=max_installments,
             )
             if condition_tables is not None:
                 return condition_tables
@@ -882,7 +958,7 @@ async def _try_full_installment_table(
             query
         )
     return AgentDecision(
-        reply=format_installment_table(result),
+        reply=format_installment_table(result, max_installments=max_installments),
         confidence="high",
     )
 
@@ -968,8 +1044,9 @@ async def _try_entry_installment(
         if not callable(method):
             return None
         result = await method(query, entry_amount)
+        max_installments = _installment_table_limit(request_text, history)
         if result.get("encontrado"):
-            reply = format_installment_table(result)
+            reply = format_installment_table(result, max_installments=max_installments)
             if request_text == text and _is_no_interest_installment_question(text):
                 reply = f"{format_installment_rates(ask_for_model=False)}\n\n{reply}"
             return AgentDecision(
@@ -1008,7 +1085,9 @@ async def _try_entry_installment(
                     )
                     if equivalent_result.get("encontrado"):
                         return AgentDecision(
-                            reply=format_installment_table(equivalent_result),
+                            reply=format_installment_table(
+                                equivalent_result, max_installments=max_installments
+                            ),
                             confidence="high",
                         )
             ambiguous_decision = _format_ambiguous_installment_decision(result)

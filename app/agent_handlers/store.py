@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from app.agent_rules.store import _is_tomorrow_store_status_request
+from app.agent_rules.store import _is_tomorrow_store_status_request, _requests_first_visit_slot
 
 from app.agent import (
     AgentDecision,
@@ -254,9 +254,10 @@ def _try_visit_scheduling(
         return AgentDecision(reply=reply, confidence="high")
 
     context = _appointment_context(text, history)
+    first_slot_requested = _requests_first_visit_slot(text)
     if (
         is_followup
-        and _has_visit_time_reference(context)
+        and (_has_visit_time_reference(context) or first_slot_requested)
         and not _has_visit_date_reference(context)
         and _has_today_visit_offer(history)
     ):
@@ -269,11 +270,15 @@ def _try_visit_scheduling(
             else _visit_day_reply(visit_day)
         )
         return AgentDecision(reply=reply, confidence="high")
-    if _has_visit_date_reference(context) and _has_visit_time_reference(context):
+    if _has_visit_date_reference(context) and (
+        _has_visit_time_reference(context) or (first_slot_requested and visit_day is not None)
+    ):
         address = self.faq.get("address") or (
             "Avenida Nossa Senhora da Luz, 1341 - Jardim Social, Curitiba - PR, 82520-060"
         )
         visit_time = _visit_time_for_request(text)
+        if first_slot_requested and visit_time is None:
+            visit_time = "09:00"
         if visit_day is not None and visit_time is not None:
             reply = (
                 "Perfeito 😊 Vou registrar a solicitação da sua visita para "

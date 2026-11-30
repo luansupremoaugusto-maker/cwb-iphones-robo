@@ -3646,6 +3646,10 @@ class AgentService:
                     )
                 )
 
+        quoted_installments = await self._try_quoted_iphone_installments(text, history)
+        if quoted_installments is not None:
+            return protect_customer_decision(quoted_installments)
+
         if _is_installment_budget_options_request(text, history):
             installment_budget_decision = await self._try_product_availability(
                 text,
@@ -4410,6 +4414,13 @@ class AgentService:
         )
         return await _agent_handler(self, text, history, result)
 
+    async def _try_quoted_iphone_installments(
+        self, text: str, history: list[dict[str, str]] | None
+    ) -> AgentDecision | None:
+        from app.agent_handlers.payments import _try_quoted_iphone_installments as _agent_handler
+
+        return await _agent_handler(self, text, history)
+
     async def _try_specific_installment(
         self,
         text: str,
@@ -4424,12 +4435,14 @@ class AgentService:
         self,
         query: str,
         result: dict[str, Any],
+        *,
+        max_installments: int | None = None,
     ) -> AgentDecision | None:
         """Simulate both confirmed conditions when only condition is ambiguous."""
         from app.agent_handlers.payments import (
             _try_ambiguous_condition_installment_tables as _agent_handler,
         )
-        return await _agent_handler(self, query, result)
+        return await _agent_handler(self, query, result, max_installments=max_installments)
 
     async def _try_full_installment_table(
         self,
