@@ -1745,8 +1745,11 @@ def is_trade_in_request(text: str | None) -> bool:
         return not bool(re.search(r"\bda\s+apple\b", normalized))
 
     return bool(
-        re.search(r"\b(?:avaliacao|avaliar)\s+(?:de\s+)?(?:celular|iphone|"
-                  r"aparelho|produto)\b", normalized)
+        re.search(
+            r"\b(?:avaliacao\s+(?:de\s+)?|avaliar\s+)"
+            r"(?:(?:um|o|meu)\s+)?(?:celular|iphone|aparelho|produto)\b",
+            normalized,
+        )
         or _EXPLICIT_TRADE_IN_EVALUATION_REQUEST_RE.search(normalized)
         or re.search(r"\b(?:aceitam|compram|pegam)\s+(?:usado|seminovo)\b", normalized)
         or _GENERIC_TRADE_IN_ENTRY_QUESTION_RE.search(normalized)

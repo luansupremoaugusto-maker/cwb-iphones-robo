@@ -40,6 +40,33 @@ from app.adapters.mercado_phone import InventoryCache
 
 
 @pytest.mark.asyncio
+async def test_used_iphone_evaluation_question_after_greeting_sends_form(tmp_path):
+    class CatalogMustNotBeQueried:
+        async def fetch_all_inventory(self):
+            pytest.fail("An evaluation request must not query stock")
+
+    settings = Settings(openai_api_key=None, faq_path=str(tmp_path / "faq.yaml"))
+    service = AgentService(
+        InventoryCache(CatalogMustNotBeQueried(), settings, cache_path=tmp_path / "inventory.json"),
+        FAQStore(settings.faq_file),
+        settings,
+        offline=True,
+    )
+    history = [
+        {"role": "user", "content": "Olá"},
+        {"role": "assistant", "content": "Olá! 😊 Como posso te ajudar?"},
+    ]
+
+    decision = await service.respond(
+        "É possível fazer uma avaliação de um iPhone usado por aqui ?", history=history
+    )
+
+    assert decision.reply == TRADE_IN_FORM
+    assert not decision.handoff
+    assert not decision.product_references
+
+
+@pytest.mark.asyncio
 async def test_trade_in_profile_and_later_asking_price_stay_in_evaluation(tmp_path):
     class CatalogMustNotBeQueried:
         async def fetch_all_inventory(self):
