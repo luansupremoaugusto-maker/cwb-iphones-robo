@@ -540,6 +540,20 @@ async def test_plural_unqualified_open_question_uses_current_store_status(
 
 
 @pytest.mark.asyncio
+async def test_sunday_open_question_batched_with_greeting(tmp_path, monkeypatch):
+    current = datetime(2026, 11, 29, 12, 45, tzinfo=ZoneInfo("America/Sao_Paulo"))
+    monkeypatch.setattr(agent_module, "_store_now", lambda: current)
+    agent = build_agent(tmp_path)
+
+    decision = await agent.respond("Olá\nEstão abertos????")
+
+    assert decision.handoff is False
+    assert "domingo, 29/11/2026" in decision.reply.lower()
+    assert "hoje a loja está fechada" in decision.reply.lower()
+    assert "atendente" not in decision.reply.lower()
+
+
+@pytest.mark.asyncio
 async def test_store_open_question_with_hours_uses_faq_hours(tmp_path, monkeypatch):
     current = datetime(2026, 9, 14, 14, 31, tzinfo=ZoneInfo("America/Sao_Paulo"))
     monkeypatch.setattr(agent_module, "_store_now", lambda: current)

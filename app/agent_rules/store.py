@@ -20,6 +20,7 @@ from app.agent import (
     _normalize,
     datetime,
     re,
+    standalone_greeting,
     timedelta,
     timezone,
 )
@@ -571,9 +572,15 @@ def _is_today_store_status_request(text: str) -> bool:
     # asks for the current-day status. Keep hour questions on the FAQ path.
     if _is_store_hours_request(text):
         return False
+    # WhatsApp can batch a greeting and a short store-status question.
+    status_text = normalized
+    if "\n" in text:
+        status_text = _normalize(
+            " ".join(line for line in text.splitlines() if not standalone_greeting(line))
+        )
     implicit_open_status = re.fullmatch(
         r"(?:(?:voces|vcs)\s+)?(?:estao|estamos)\s+abert\w*",
-        normalized.strip(" ?!.,"),
+        status_text.strip(" ?!.,"),
     )
     return bool(
         (
