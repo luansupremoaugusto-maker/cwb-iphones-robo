@@ -5135,6 +5135,29 @@ async def test_real_sedex_question_for_ready_stock_stays_in_delivery_faq(tmp_pat
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("question", [
+    "Tem SE 3 em estoque?",
+    "Tem algum em estoque?",
+])
+async def test_apple_watch_stock_followup_keeps_requested_generation(tmp_path, question):
+    agent = _build_watch_agent(
+        tmp_path, seminovos=[_watch_seminovo()], sealed=_watch_sealed_catalog()
+    )
+    history = [
+        {"role": "user", "content": "Qual o valor do Apple Watch SE 3?"},
+        {"role": "assistant", "content": "Apple Watch SE 3 lacrado por encomenda."},
+    ]
+
+    decision = await agent.respond(question, history=history)
+    assert not decision.handoff
+    assert decision.product_references == []
+    assert "não localizei apple watch se 3 a pronta entrega" in decision.reply.lower()
+
+    decision = await agent.respond("Tem SE 3 por encomenda?", history=history)
+    assert decision.product_references == ["watch-se3"]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("has_se_in_stock", [False, True])
 async def test_apple_watch_se_stock_followup(tmp_path, has_se_in_stock):
     ultra = _watch_seminovo().model_copy(

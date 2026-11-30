@@ -88,6 +88,23 @@ async def test_sedex_timing_requires_quote(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_delivery_timing_keeps_sedex_context_unless_customer_changes_method(tmp_path):
+    agent = build_agent(tmp_path)
+    history = [
+        {"role": "user", "content": "Sou de Londrina. Vocês enviam por Sedex?"},
+        {"role": "assistant", "content": "Sim, para fora de Curitiba enviamos por Sedex."},
+    ]
+    decision = await agent.respond("Chega hoje?", history=history)
+    assert "um atendente confirma a taxa e o prazo" in decision.reply
+    assert "Sedex" in decision.reply
+    assert "motoboy" not in decision.reply
+
+    decision = await agent.respond("Por motoboy chega hoje?", history=history)
+    assert "motoboy" in decision.reply
+    assert "mesmo dia" in decision.reply
+
+
+@pytest.mark.asyncio
 async def test_payment_and_delivery_batch_answers_both_questions(tmp_path):
     agent = build_agent(tmp_path)
 

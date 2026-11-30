@@ -135,7 +135,16 @@ def _try_delivery_payment(
         and not re.search(r"\b(?:pronta entrega|fotos?|listas?|links?|comprovantes?)\b", normalized)
         and not re.search(r"\b(?:te|lhes?)\s+(?:entregar|enviar)\b", normalized)
     ):
-        if re.search(r"\bsedex\b", normalized) and not re.search(r"\bmotoboy\b", normalized):
+        methods = set(re.findall(r"\b(?:sedex|motoboy)\b", normalized))
+        if not methods:
+            for entry in reversed(history or []):
+                previous_methods = set(
+                    re.findall(r"\b(?:sedex|motoboy)\b", _normalize(entry.get("content", "")))
+                )
+                if len(previous_methods) == 1:
+                    methods = previous_methods
+                    break
+        if methods == {"sedex"}:
             reply = (
                 "Para envio por Sedex, um atendente confirma a taxa e o prazo. "
                 "O pagamento é antecipado."

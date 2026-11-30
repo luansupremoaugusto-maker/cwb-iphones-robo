@@ -1154,10 +1154,24 @@ async def _try_product_availability(
         requested_catalog_price_cents = _requested_catalog_price_cents(
             customer_request_context
         )
+    requested_families = _catalog_families(catalog_filter_query)
+    requested_apple_watch_models = (
+        _requested_apple_watch_model_keys(text, allow_bare=True)
+        if "apple_watch" in requested_families
+        else ()
+    )
+    normalized_availability_text = _normalize(text)
+    apple_watch_stock_request = (
+        requested_families == ("apple_watch",)
+        and bool(re.search(r"\bem estoque\b", normalized_availability_text))
+        and not re.search(r"\bencomenda\b", normalized_availability_text)
+    )
+    if apple_watch_stock_request and not requested_apple_watch_models:
+        requested_apple_watch_models = _requested_apple_watch_model_keys(catalog_filter_query)
     apple_watch_price_query = (
         requested_catalog_price_cents is not None
-        and _catalog_families(catalog_filter_query) == ("apple_watch",)
-        and not _requested_apple_watch_model_keys(text, allow_bare=True)
+        and requested_families == ("apple_watch",)
+        and not requested_apple_watch_models
     )
     requested_quantity = _requested_device_quantity(
         text if allow_buyer_interest_with_image else query
@@ -1170,11 +1184,7 @@ async def _try_product_availability(
         _is_pronta_entrega_only_request(text)
         or _is_pronta_entrega_only_request(customer_request_context)
         or _is_contextual_pronta_entrega_followup(text, history)
-        or (
-            bool(_requested_apple_watch_model_keys(text))
-            and bool(re.search(r"\bem estoque\b", _normalize(text)))
-            and not re.search(r"\bencomenda\b", _normalize(text))
-        )
+        or apple_watch_stock_request
     )
     if selection_context_used:
         condition_query = current_query
@@ -1261,12 +1271,6 @@ async def _try_product_availability(
 
     requested_capacities = _requested_capacity_keys(text) or _requested_capacity_keys(
         catalog_filter_query
-    )
-    requested_families = _catalog_families(catalog_filter_query)
-    requested_apple_watch_models = (
-        _requested_apple_watch_model_keys(text, allow_bare=True)
-        if "apple_watch" in requested_families
-        else ()
     )
     if requested_apple_watch_models:
         public_candidates = [
