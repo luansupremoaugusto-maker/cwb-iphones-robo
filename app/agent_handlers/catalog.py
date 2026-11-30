@@ -799,6 +799,49 @@ def _is_higher_battery_option_request(text: str) -> bool:
         and re.search(r"\b(?:mais\s+(?:alta|elevada|boa)|maior|melhor)\b", normalized)
     )
 
+def _catalog_condition_selection_query(
+    text: str, history: list[dict[str, str]] | None
+) -> str | None:
+    if not history or history[-1].get("role") != "assistant" or not re.fullmatch(
+        r"(?:o |um )?(?:semi ?novo|usado|lacrado|novo)"
+        r"(?: pode ser)?[.!?]*",
+        _normalize(text),
+    ):
+        return None
+    offer = history[-1].get("content", "").replace("\\n", "\n")
+    normalized_offer = _normalize(offer)
+    if "r$" not in normalized_offer:
+        return None
+    models = tuple(dict.fromkeys(
+        model
+        for line in offer.splitlines()
+        if re.match(r"^[^\w]*iphone\s+", _normalize(line))
+        for model in _requested_iphone_model_keys(line)
+    ))
+    if not models or (
+        len(models) == 1
+        and not (
+            _has_seminovo_reference(normalized_offer)
+            and _has_explicit_sealed_condition(normalized_offer)
+        )
+    ):
+        return None
+
+    # Retain the models from the quote and the customer's own storage choices.
+    # Storage, colors and prices mentioned for other offers are not filters.
+    customer_context = _customer_product_request_context_query(text, history)
+    generations = {number for number, _ in _requested_iphone_model_keys(customer_context)}
+    model_lines = [
+        f"iPhone {str(number).upper()} {variant}".strip()
+        for number, variant in models
+        if not generations or number in generations
+    ]
+    if not model_lines:
+        return None
+    capacities = _requested_capacity_keys(customer_context)
+    return "\n".join([*model_lines, f"Tem disponível? {text} {' '.join(capacities)}"])
+
+
 async def _try_product_availability(
     self,
     text: str,
@@ -974,8 +1017,11 @@ async def _try_product_availability(
             # Keep a leading Portuguese "e" in the question separate from
             # the model name so "iPhone 16" cannot become "iPhone 16e".
             current_query = f"{bare_model}. {current_query}".strip()
+    condition_selection_query = _catalog_condition_selection_query(text, history)
     query = current_query
-    if cheapest_capacity_followup:
+    if condition_selection_query:
+        query = condition_selection_query
+    elif cheapest_capacity_followup:
         # Retain customer constraints without narrowing to a previously quoted unit.
         query = f"iPhone {customer_request_context}"
     elif installment_budget_context:
@@ -1672,6 +1718,14 @@ async def _try_product_availability(
                     "Posso verificar outra cor ou tamanho?"
                 )
             return AgentDecision(reply=reply, confidence="medium")
+        if condition_selection_query:
+            return AgentDecision(
+                reply=(
+                    "Não encontrei os modelos que você pediu nessa condição no momento. "
+                    "Quer que eu confira outras opções?"
+                ),
+                confidence="medium",
+            )
         if not pronta_entrega_only:
             alternative = await self._try_unavailable_lacrado_alternative(
                 catalog_filter_query,

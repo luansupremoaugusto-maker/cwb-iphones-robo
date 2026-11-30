@@ -3233,6 +3233,13 @@ class AgentService:
                     confidence="high",
                 )
             )
+        from app.agent_handlers.catalog import _catalog_condition_selection_query
+
+        if not image_description and _catalog_condition_selection_query(text, history):
+            condition_quote = await self._try_product_availability(text, history=history)
+            if condition_quote is not None:
+                return protect_customer_decision(condition_quote)
+
         seminovo_confirmation_decision = (
             await self._try_known_seminovo_price_confirmation(text, history)
         )
@@ -3762,6 +3769,24 @@ class AgentService:
 
         # A compact comparison shares its variant and capacity across the models.
         if not image_description:
+            pro_options = re.fullmatch(
+                r"quais (?:sao )?as opcoes (?:de|do|dos) iphones? "
+                r"(?P<first>1[0-9]) (?:e|ou) (?P<second>1[0-9])[?.,]* "
+                r"pro (?:e|ou) pro max[?!.]*",
+                _normalize(text),
+            )
+            if pro_options:
+                models = "\n".join(
+                    f"iPhone {generation} {variant}"
+                    for generation in dict.fromkeys(pro_options.group("first", "second"))
+                    for variant in ("Pro", "Pro Max")
+                )
+                quote = await self._try_product_availability(
+                    f"{models}\nTem disponível?",
+                    report_unavailable_models=True,
+                )
+                if quote is not None:
+                    return protect_customer_decision(quote)
             comparison = re.fullmatch(
                 r"(?:(?:gostaria|queria) de saber |(?:qual|quais) (?:e |sao )?)?"
                 r"(?:o |os )?(?:valor(?:es)?|precos?) (?:d[eo]s? )?(?:seus? )?"
