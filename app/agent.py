@@ -3946,8 +3946,24 @@ class AgentService:
                 if stock_quote is not None:
                     return protect_customer_decision(stock_quote)
 
-        # A compact comparison shares its variant and capacity across the models.
         if not image_description:
+            # An explicit stock question joined by "ou" needs a lookup for both models.
+            stock_options = re.fullmatch(
+                r"(?:(?:voce|voces|vc|vcs) )?(?:tem|teria|possuem) "
+                r"(?:(?:o|os) )?iphones? \d{1,2}(?: pro(?: max)?| plus| mini| air| ?e)?"
+                r"(?: (?:ou|e) (?:o )?(?:iphone )?\d{1,2}"
+                r"(?: pro(?: max)?| plus| mini| air| ?e)?)+[?!.]*",
+                _normalize(text),
+            )
+            if stock_options and len(_requested_iphone_model_keys(text)) > 1:
+                quote = await self._try_product_availability(
+                    text,
+                    report_unavailable_models=True,
+                    offer_other_models=False,
+                )
+                if quote is not None:
+                    return protect_customer_decision(quote)
+
             pro_options = re.fullmatch(
                 r"quais (?:sao )?as opcoes (?:de|do|dos) iphones? "
                 r"(?P<first>1[0-9]) (?:e|ou) (?P<second>1[0-9])[?.,]* "
@@ -3967,6 +3983,7 @@ class AgentService:
                 )
                 if quote is not None:
                     return protect_customer_decision(quote)
+            # A compact comparison shares its variant and capacity across the models.
             comparison = re.fullmatch(
                 r"(?:(?:gostaria|queria) de saber |(?:qual|quais) (?:e |sao )?)?"
                 r"(?:o |os )?(?:valor(?:es)?|precos?) (?:d[eo]s? )?(?:seus? )?"
