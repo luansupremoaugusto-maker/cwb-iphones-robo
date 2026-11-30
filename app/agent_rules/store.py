@@ -348,10 +348,17 @@ def _delivery_or_pickup_reply(
             or "Você pode retirar pessoalmente em nosso escritório, com horário marcado. O pagamento é feito na hora da retirada."
         )
     if force_delivery or re.search(r"\b(?:entrega|entregam|entregas)\b", normalized):
-        replies.append(
-            faq.get("entrega")
-            or "Enviamos para Curitiba e região por motoboy. Para fora de Curitiba, enviamos por Sedex."
-        )
+        if re.search(r"\b(?:em|de|para|pra)\s+colombo\b", normalized):
+            replies.append(
+                "Sim, fazemos entregas em Colombo. O pagamento é antecipado. "
+                "Um atendente confirma a modalidade, a taxa e o prazo de entrega. "
+                "Qual é seu bairro ou CEP?"
+            )
+        else:
+            replies.append(
+                faq.get("entrega")
+                or "Enviamos para Curitiba e região por motoboy. Para fora de Curitiba, enviamos por Sedex."
+            )
     return "\n\n".join(reply for reply in replies if reply)
 
 def _is_visit_unavailability_message(text: str) -> bool:
