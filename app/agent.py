@@ -3137,6 +3137,12 @@ class AgentService:
         store_condition_policy_decision = self._try_store_condition_policy_question(text)
         if store_condition_policy_decision is not None:
             return protect_customer_decision(store_condition_policy_decision)
+
+        if _is_same_day_pickup_request(text):
+            pickup_decision = self._try_delivery_or_pickup(text, history)
+            if pickup_decision is not None:
+                return protect_customer_decision(pickup_decision)
+
         normalized_stock_question = _normalize(text)
         if re.search(
             r"\bate\s+(?:o\s+)?(?:dia\s+\d{1,2}\b|\d{1,2}\s*(?:/|de\s+))",
@@ -4828,6 +4834,7 @@ from .agent_rules.store import (
     _is_handoff_confirmation,
     _is_physical_store_request,
     _is_pickup_schedule_request,
+    _is_same_day_pickup_request,
     _is_reservation_request,
     _is_store_day_hours_request,
     _is_lunch_hours_request,
