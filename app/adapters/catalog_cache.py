@@ -176,7 +176,7 @@ def _model_key(value: Any) -> tuple[int | str, str] | None:
             # "iPhone 17 tb?" means the iPhone 17 "também?" in customer
             # messages; it is not a 17 TB storage specification.
             return True
-        return not re.match(r"\s*(?:%|gb|tb|g|x|vezes?|parcel\w*)(?!\w)", suffix)
+        return not re.match(r"\s*(?:%|gb|tb|g|t|x|vezes?|parcel\w*)(?!\w)", suffix)
 
     usable_matches = [match for match in matches if is_usable(match)]
     if not usable_matches:
@@ -405,7 +405,7 @@ def _requested_iphone_model_keys(value: Any) -> tuple[tuple[int | str, str], ...
         return not (
             _is_battery_health_number(line_aware_normalized, match)
             or _is_price_fragment(line_aware_normalized, match)
-            or re.match(r"\s*(?:%|gb|tb|g|x|vezes?|parcel\w*)(?!\w)", suffix)
+            or re.match(r"\s*(?:%|gb|tb|g|t|x|vezes?|parcel\w*)(?!\w)", suffix)
         )
 
     def key_for(match: re.Match[str]) -> tuple[int | str, str]:

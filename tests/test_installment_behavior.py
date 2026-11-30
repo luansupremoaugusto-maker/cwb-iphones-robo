@@ -146,6 +146,79 @@ async def test_installments_for_two_quoted_iphones_at_same_price(tmp_path):
 
 
 @pytest.mark.parametrize(
+    "request_text",
+    [
+        "Se eu pegar o 13 pro max, em 18x, você já conseguiria simular os juros?",
+        "Gostaria de simular o 13 pro max de 1T, que está 3.550, em 18x",
+        "O 13 que vc me mandou aqui",
+    ],
+)
+@pytest.mark.asyncio
+async def test_explicit_simulation_selects_quoted_iphone_and_requested_count(tmp_path, request_text):
+    cache, settings = build_cache(tmp_path)
+    cache.sealed_cache.items = []
+    cache.items = [
+        InventoryItem(
+            external_id=f"iphone-13-pro-max-{capacity}",
+            name="iPhone 13 Pro Max",
+            category="Celular",
+            capacity=capacity,
+            battery_health=battery,
+            price_brl=price,
+            condition="seminovo",
+            availability="Disponível para venda",
+            quantity=1,
+            source="mercado_phone",
+            search_text=f"iphone 13 pro max {capacity} seminovo",
+        )
+        for capacity, price, battery in (("128 GB", 3140, 91), ("1 TB", 3550, 100))
+    ]
+    agent = AgentService(cache, FAQStore(settings.faq_file), settings, offline=True)
+    history = [
+        {"role": "user", "content": "Podem ser outros modelos, além do 14"},
+        {
+            "role": "assistant",
+            "content": (
+                "Encontrei estas opções seminovas:\n"
+                "• iPhone 13 Pro Max — 1 TB, bateria 100% — R$ 3.550\n"
+                "• iPhone 16 Pro Max — 1 TB, bateria 92% — R$ 6.160\n"
+                "• iPhone 17 — 256 GB, bateria 100% — R$ 5.650"
+            ),
+        },
+    ]
+    if request_text.startswith("O 13"):
+        history.extend([
+            {
+                "role": "user",
+                "content": "Gostaria de simular o 13 pro max de 1T, que está 3.550, em 18x",
+            },
+            {"role": "assistant", "content": "Não localizei esse produto seminovo."},
+        ])
+    decision = await agent.respond(request_text, history=history)
+
+    assert "Preço à vista: R$ 3.550,00" in decision.reply
+    assert "18x de R$ 244,09 (total R$ 4.393,56)" in decision.reply
+    assert "\n1x de" not in decision.reply
+    if "juros" in request_text:
+        assert "R$ 843,56" in decision.reply
+
+
+@pytest.mark.asyncio
+async def test_interest_question_uses_product_in_attached_quote(tmp_path):
+    cache, settings = build_cache(tmp_path)
+    agent = AgentService(cache, FAQStore(settings.faq_file), settings, offline=True)
+
+    decision = await agent.respond(
+        "Boa noite, tudo bem? Gostaria de mais informações sobre o financiamento. Teria juros?",
+        image_description="Anúncio do iPhone 14 Pro 1 TB por R$ 4.190 à vista ou em 18x no cartão.",
+    )
+
+    assert "juros da máquina" in decision.reply
+    assert "18x" in decision.reply
+    assert "Qual modelo" not in decision.reply
+
+
+@pytest.mark.parametrize(
     ("text", "expected"),
     [
         ("Queria um iPhone de uma parcela de até uns 12x 230", (12, 230.0)),

@@ -3197,9 +3197,29 @@ class AgentService:
                 reply=f"{rates}\n\n{followup}",
                 confidence="high",
             )
+        stock_image_description = image_description
+        if stock_image_description is None:
+            previous_customer_message = next(
+                (
+                    entry.get("content", "")
+                    for entry in reversed(history or [])
+                    if entry.get("role") == "user" and entry.get("content")
+                ),
+                "",
+            )
+            if _is_image_history_entry(previous_customer_message):
+                stock_image_description = previous_customer_message
+        stock_question = text
+        interest_question = None
+        lines = [line.strip() for line in text.splitlines() if line.strip()]
+        if image_description and len(lines) == 2:
+            rate_lines = [line for line in lines if _is_installment_rate_question(line)]
+            if len(rate_lines) == 1 and not _is_specific_installment_request(rate_lines[0]):
+                interest_question = rate_lines[0]
+                stock_question = lines[1] if lines[0] == interest_question else lines[0]
         image_availability_models = _explicit_image_availability_query(
-            text,
-            image_description,
+            stock_question,
+            stock_image_description,
             list(getattr(self.cache, "items", []) or []),
         )
         if image_availability_models is not None:
@@ -3215,10 +3235,19 @@ class AgentService:
                     )
                 )
             decision = await self._try_product_availability(
-                f"{text} {image_availability_models}",
+                f"{stock_question} {image_availability_models}",
                 history=history,
             )
             if decision is not None:
+                if interest_question:
+                    decision = decision.model_copy(
+                        update={
+                            "reply": (
+                                f"{format_installment_rates(ask_for_model=False)}\n\n"
+                                f"{decision.reply}"
+                            )
+                        }
+                    )
                 return protect_customer_decision(decision)
             return protect_customer_decision(
                 AgentDecision(
@@ -3827,6 +3856,7 @@ class AgentService:
         installment_rate_decision = await self._try_installment_rate_question(
             text,
             history=history,
+            image_description=image_description,
         )
         if installment_rate_decision is not None:
             return protect_customer_decision(installment_rate_decision)
@@ -3954,8 +3984,29 @@ class AgentService:
                 if quote is not None:
                     return protect_customer_decision(quote)
 
-        if _is_specific_installment_request(text):
-            specific_installment_decision = await self._try_specific_installment(text, history)
+        installment_request = text
+        repeated_offer = re.fullmatch(
+            r"(?:e\s+)?o\s+(?:iphone\s+)?(\d{1,2})\s+que\s+"
+            r"(?:voce\s+|vc\s+)?me\s+mandou(?:\s+aqui)?[.!?]*",
+            _normalize(text),
+        )
+        if repeated_offer:
+            previous_request = next(
+                (entry.get("content", "") for entry in reversed(history or []) if entry.get("role") == "user"),
+                "",
+            )
+            previous_models = _requested_iphone_model_keys(previous_request)
+            if (
+                len(previous_models) == 1
+                and previous_models[0][0] == int(repeated_offer[1])
+                and _is_specific_installment_request(previous_request)
+            ):
+                installment_request = previous_request
+
+        if _is_specific_installment_request(installment_request):
+            specific_installment_decision = await self._try_specific_installment(
+                installment_request, history
+            )
             if specific_installment_decision is not None:
                 return protect_customer_decision(specific_installment_decision)
 
@@ -4073,11 +4124,13 @@ class AgentService:
         self,
         text: str,
         history: list[dict[str, str]] | None = None,
+        *,
+        image_description: str | None = None,
     ) -> AgentDecision | None:
         from app.agent_handlers.payments import (
             _try_installment_rate_question as _agent_handler,
         )
-        return await _agent_handler(self, text, history)
+        return await _agent_handler(self, text, history, image_description=image_description)
 
     async def _try_generic_installment_count_question(
         self,

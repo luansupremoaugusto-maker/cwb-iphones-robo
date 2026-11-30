@@ -488,7 +488,7 @@ def _is_specific_installment_request(text: str) -> bool:
     normalized = _normalize(text)
     return _requested_installments(text) is not None and bool(
         re.search(
-            r"\b(?:quanto|valor|parcela|parcelado|parcelamento|fica|"
+            r"\b(?:quanto|valor|parcela|parcelado|parcelamento|fica|simul\w*|"
             r"(?:faz(?:em)?|da)\s+em\s+\d{1,2}\s*(?:x|vezes))\b",
             normalized,
         )
@@ -1534,6 +1534,34 @@ def _installment_context_query(
     if abbreviated_model:
         current = f"{abbreviated_model}\n{current}"
     current_capacity_keys = _requested_capacity_keys(current)
+    current_models = _requested_iphone_model_keys(current)
+    if (
+        _is_specific_installment_request(current)
+        and len(current_models) == 1
+        and not current_capacity_keys
+        and not _requested_catalog_colors(current, [])
+        and _requested_battery_health(current) is None
+        and not _has_explicit_sealed_condition(current)
+        and not _has_seminovo_reference(current)
+    ):
+        for item in reversed((history or [])[-8:]):
+            offer = item.get("content", "")
+            if item.get("role") != "assistant" or not _requested_iphone_model_keys(offer):
+                continue
+            options = [
+                line.strip(" •-*")
+                for line in _strip_unavailable_catalog_claims(offer).splitlines()
+                if _requested_iphone_model_keys(line) == current_models
+                and len(_requested_capacity_keys(line)) == 1
+                and re.search(r"\br\s*\$", line, flags=re.IGNORECASE)
+            ]
+            if len(options) == 1:
+                option = options[0]
+                return "\n".join(
+                    part for part in (option, current, _history_installment_condition(current, history))
+                    if part
+                )
+            break
     current_capacity_hint = (
         f"capacidade solicitada: {current_capacity_keys[0]}"
         if len(current_capacity_keys) == 1
