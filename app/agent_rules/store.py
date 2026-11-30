@@ -20,6 +20,7 @@ from app.agent import (
     _normalize,
     datetime,
     re,
+    standalone_greeting,
     timedelta,
     timezone,
 )
@@ -122,8 +123,20 @@ def _has_pickup_reference(normalized: str) -> bool:
     )
 
 
+def _is_same_day_pickup_request(text: str) -> bool:
+    return bool(
+        re.search(
+            r"(?:^|[.!?]\s*|(?<!nao )(?<!n )\b(?:tem\s+como|da\s+(?:pra|para)|posso|consigo)\s+)"
+            r"(?:ir\s+)?(?:pegar|buscar|retirar)\s+(?:ainda\s+)?(?:hoje|hj)\b",
+            _normalize(text),
+        )
+    )
+
+
 def _is_pickup_schedule_request(text: str) -> bool:
     normalized = _normalize(text)
+    if _is_same_day_pickup_request(text):
+        return True
     if not normalized or _has_sealed_reference(normalized):
         return False
     has_pickup = bool(
@@ -335,10 +348,17 @@ def _delivery_or_pickup_reply(
             or "Você pode retirar pessoalmente em nosso escritório, com horário marcado. O pagamento é feito na hora da retirada."
         )
     if force_delivery or re.search(r"\b(?:entrega|entregam|entregas)\b", normalized):
-        replies.append(
-            faq.get("entrega")
-            or "Enviamos para Curitiba e região por motoboy. Para fora de Curitiba, enviamos por Sedex."
-        )
+        if re.search(r"\b(?:em|de|para|pra)\s+colombo\b", normalized):
+            replies.append(
+                "Sim, fazemos entregas em Colombo. O pagamento é antecipado. "
+                "Um atendente confirma a modalidade, a taxa e o prazo de entrega. "
+                "Qual é seu bairro ou CEP?"
+            )
+        else:
+            replies.append(
+                faq.get("entrega")
+                or "Enviamos para Curitiba e região por motoboy. Para fora de Curitiba, enviamos por Sedex."
+            )
     return "\n\n".join(reply for reply in replies if reply)
 
 def _is_visit_unavailability_message(text: str) -> bool:
@@ -459,6 +479,21 @@ def _pickup_schedule_reply(faq: FAQStore, text: str) -> str:
         "Aos sábados, domingos e feriados, a loja fica fechada."
     )
 
+    if _is_same_day_pickup_request(text) and day_key is None:
+        current = _store_now()
+        if not _is_business_weekday(current) or current.hour >= 18:
+            return f"Hoje não dá para retirar, pois o escritório está fechado. {hours} {pickup}"
+        time_reference = _extract_time_reference(text)
+        if time_reference is not None and not 9 * 60 <= time_reference[0] < 18 * 60:
+            return (
+                f"Hoje, às {time_reference[1]}, fica fora do expediente. {hours} "
+                "Um atendente pode confirmar outro horário para a retirada."
+            )
+        return (
+            "A retirada hoje pode ser combinada entre 09:00 e 18:00, "
+            "mediante confirmação de um atendente. Qual horário funciona para você?"
+        )
+
     if day_key in {"sabado", "domingo"}:
         detail = f"{day_preposition} {day_label}, a loja fica fechada para atendimento e retirada."
     else:
@@ -544,9 +579,15 @@ def _is_today_store_status_request(text: str) -> bool:
     # asks for the current-day status. Keep hour questions on the FAQ path.
     if _is_store_hours_request(text):
         return False
+    # WhatsApp can batch a greeting and a short store-status question.
+    status_text = normalized
+    if "\n" in text:
+        status_text = _normalize(
+            " ".join(line for line in text.splitlines() if not standalone_greeting(line))
+        )
     implicit_open_status = re.fullmatch(
         r"(?:(?:voces|vcs)\s+)?(?:estao|estamos)\s+abert\w*",
-        normalized.strip(" ?!.,"),
+        status_text.strip(" ?!.,"),
     )
     return bool(
         (

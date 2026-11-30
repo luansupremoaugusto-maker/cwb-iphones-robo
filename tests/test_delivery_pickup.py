@@ -55,6 +55,35 @@ PRODUCT_CONTEXT = (
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("in_stock", [True, False])
+@pytest.mark.parametrize("separator", ["? E ", " e "])
+async def test_model_availability_and_delivery_to_colombo(tmp_path, in_stock, separator):
+    agent = build_agent(tmp_path)
+    if in_stock:
+        agent.cache.items.append(
+            agent.cache.items[0].model_copy(
+                update={
+                    "external_id": "iphone-15-pro-max-256",
+                    "name": "iPhone 15 Pro Max",
+                    "search_text": "iphone 15 pro max 256gb verde alpino seminovo",
+                }
+            )
+        )
+    decision = await agent.respond(
+        f"Oi tudo bem? Tenho interesse no 15 pro Max, vcs tem disponível ainda{separator}"
+        "se faz entrega na região de Colombo?"
+    )
+
+    assert "Colombo" in decision.reply
+    assert "iPhone 15 Pro Max" in decision.reply
+    assert "bairro ou CEP" in decision.reply
+    assert "iPhone 13 Pro Max" not in decision.reply
+    assert ("iphone-15-pro-max-256" in decision.product_references) == in_stock
+    if not in_stock:
+        assert "não localizei" in decision.reply.lower()
+
+
+@pytest.mark.asyncio
 async def test_same_day_dispatch_after_delivery_question(tmp_path):
     agent = build_agent(tmp_path)
     history = [{"role": "assistant", "content": PRODUCT_CONTEXT}]
@@ -314,6 +343,42 @@ async def test_pickup_day_and_time_question_after_product_history_uses_store_hou
     assert followup.handoff is True
     assert "confirmar" in followup.reply.lower()
     assert "Avenida Nossa Senhora da Luz, 1341" in followup.reply
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("day", "hour", "question", "expected"),
+    [
+        (29, 14, "tem como pegar hj?", "Hoje não dá para retirar"),
+        (
+            29,
+            14,
+            "minha mae vai entra em contato\ncom vcs\npara pegar esse 12\ntem como pegar hj?",
+            "Hoje não dá para retirar",
+        ),
+        (30, 14, "Dá para retirar hoje?", "mediante confirmação de um atendente"),
+        (30, 18, "Consigo buscar hoje?", "Hoje não dá para retirar"),
+    ],
+)
+async def test_same_day_pickup_after_installment_quote(
+    tmp_path, monkeypatch, day, hour, question, expected
+):
+    now = datetime(2026, 11, day, hour, tzinfo=ZoneInfo("America/Sao_Paulo"))
+    monkeypatch.setattr(agent_module, "_store_now", lambda: now)
+    history = [
+        {"role": "user", "content": "vcs tem o 12 branco"},
+        {"role": "assistant", "content": "Temos o iPhone 12 branco 128 GB por R$ 1.300."},
+        {"role": "user", "content": "no credito ficaria quanto"},
+        {"role": "assistant", "content": "Para o iPhone 12 branco, 12x de R$ 126,04."},
+    ]
+
+    decision = await build_agent(tmp_path).respond(question, history=history)
+
+    assert expected in decision.reply
+    assert "09:00" in decision.reply
+    assert "18:00" in decision.reply
+    assert not decision.product_references
+    assert "R$" not in decision.reply
 
 
 @pytest.mark.asyncio

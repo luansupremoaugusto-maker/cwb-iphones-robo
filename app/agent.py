@@ -181,7 +181,8 @@ def standalone_greeting(text: str) -> str | None:
     """Return the salutation when the message contains only a greeting."""
     greeting = re.fullmatch(
         r"(?:(oi+|ola)[!.,? ]*)?(bom dia|boa tarde|boa noite)?"
-        r"(?:[!.,? ]*tudo bem)?[!.,? ]*",
+        r"(?:[!.,? ]+(?:meu amigo|minha amiga))?"
+        r"(?:[!.,? ]*(?:tudo|td) bem)?[!.,? ]*",
         _normalize(text),
     )
     if greeting and (greeting[1] or greeting[2]):
@@ -2900,6 +2901,63 @@ class AgentService:
                     reply=f"{salutation.capitalize()}! 😊 Como posso te ajudar?",
                     confidence="high",
                 )
+            if re.fullmatch(
+                r"(?:ja )?comprei (?:um )?(?:iphone )?"
+                r"(?:x[rs]?|se|\d{1,2}(?: pro max| pro| plus| mini)?) "
+                r"(?:contigo|com voce|com voces|com vc) "
+                r"(?:a|ha|faz) (?:uns|alguns|\d+) anos(?: atras)?(?: rs+)?[.!]*",
+                normalized_text,
+            ):
+                return AgentDecision(
+                    reply="Que bom falar com você de novo! 😊 Como posso te ajudar hoje?",
+                    confidence="high",
+                )
+            catalog_query = None
+            previous_reply = ""
+            if re.fullmatch(
+                r"(?:preciso de|quero|estou procurando) (?:um|outro) iphone"
+                r"(?: (?:semi\s*novo|lacrado))?[.!?]*",
+                normalized_text,
+            ):
+                condition = (
+                    " seminovo" if _has_seminovo_reference(normalized_text)
+                    else " lacrado" if _has_sealed_reference(normalized_text)
+                    else ""
+                )
+                catalog_query = f"Quais modelos de iPhone{condition} estão disponíveis?"
+            elif re.fullmatch(
+                r"(?:tem|teria) mais (?:algum|outro) (?:iphone )?semi\s*novo[.!?]*",
+                normalized_text,
+            ):
+                previous_reply = next(
+                    (
+                        entry.get("content", "")
+                        for entry in reversed(history or [])
+                        if entry.get("role") == "assistant"
+                    ),
+                    "",
+                )
+                previous_context = _normalize(previous_reply)
+                if re.search(r"\biphone\b", previous_context) and _has_seminovo_reference(
+                    previous_context
+                ):
+                    catalog_query = "Quais iPhones seminovos estão disponíveis?"
+            if catalog_query and not trade_in_em_andamento(history):
+                decision = await self._try_available_products(catalog_query)
+                if decision and previous_reply:
+                    stock_section = decision.reply.partition("\n\n")[2]
+                    if stock_section and stock_section in previous_reply:
+                        return AgentDecision(
+                            reply="No momento, esses são todos os iPhones seminovos disponíveis.",
+                            confidence="high",
+                        )
+                return protect_customer_decision(
+                    decision
+                    or AgentDecision(
+                        reply="Não consegui confirmar a lista de iPhones agora.",
+                        confidence="medium",
+                    )
+                )
             # Resolve shorthand before the generic catalog and semantic routes.
             stock_model = re.fullmatch(
                 r"qual (?:o )?(?:iphone )?"
@@ -3079,6 +3137,12 @@ class AgentService:
         store_condition_policy_decision = self._try_store_condition_policy_question(text)
         if store_condition_policy_decision is not None:
             return protect_customer_decision(store_condition_policy_decision)
+
+        if _is_same_day_pickup_request(text):
+            pickup_decision = self._try_delivery_or_pickup(text, history)
+            if pickup_decision is not None:
+                return protect_customer_decision(pickup_decision)
+
         normalized_stock_question = _normalize(text)
         if re.search(
             r"\bate\s+(?:o\s+)?(?:dia\s+\d{1,2}\b|\d{1,2}\s*(?:/|de\s+))",
@@ -3658,6 +3722,40 @@ class AgentService:
 
         delivery_pickup_decision = self._try_delivery_or_pickup(text, history)
         if delivery_pickup_decision is not None:
+            clauses = re.split(
+                r"[?!;\n]+\s*(?:e\s+)?|\s+e\s+(?=(?:se\s+)?"
+                r"(?:(?:voc[eê]s|vcs)\s+)?(?:faz\w*\s+entrega|entregam|"
+                r"tem\s+entrega|posso\s+retirar)\b)",
+                text,
+                flags=re.IGNORECASE,
+            )
+            catalog_clauses = [
+                clause.strip()
+                for clause in clauses
+                if _requested_iphone_model_keys(clause)
+                and _is_product_availability_request(clause, history)
+            ]
+            if len(clauses) > 1 and catalog_clauses:
+                catalog_decision = await self._try_product_availability(
+                    "\n".join(catalog_clauses),
+                    history=history,
+                    image_description=image_description,
+                    report_unavailable_models=True,
+                    offer_other_models=False,
+                )
+                if catalog_decision is not None:
+                    return protect_customer_decision(
+                        catalog_decision.model_copy(
+                            update={
+                                "reply": f"{catalog_decision.reply}\n\n{delivery_pickup_decision.reply}",
+                                "handoff": catalog_decision.handoff or delivery_pickup_decision.handoff,
+                                "handoff_reason": (
+                                    catalog_decision.handoff_reason
+                                    or delivery_pickup_decision.handoff_reason
+                                ),
+                            }
+                        )
+                    )
             return protect_customer_decision(delivery_pickup_decision)
 
         if _is_handoff_confirmation(text, history):
@@ -4211,6 +4309,7 @@ class AgentService:
         image_description: str | None = None,
         allow_buyer_interest_with_image: bool = False,
         report_unavailable_models: bool = False,
+        offer_other_models: bool = True,
     ) -> AgentDecision | None:
         from app.agent_handlers.catalog import (
             _try_product_availability as _agent_handler,
@@ -4222,6 +4321,7 @@ class AgentService:
             image_description=image_description,
             allow_buyer_interest_with_image=allow_buyer_interest_with_image,
             report_unavailable_models=report_unavailable_models,
+            offer_other_models=offer_other_models,
         )
 
     def _try_current_day_information(self, text: str) -> AgentDecision | None:
@@ -4778,6 +4878,7 @@ from .agent_rules.store import (
     _is_handoff_confirmation,
     _is_physical_store_request,
     _is_pickup_schedule_request,
+    _is_same_day_pickup_request,
     _is_reservation_request,
     _is_store_day_hours_request,
     _is_lunch_hours_request,
