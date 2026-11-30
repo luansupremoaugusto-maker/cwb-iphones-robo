@@ -2905,7 +2905,7 @@ class AgentService:
                 r"(?:ja )?comprei (?:um )?(?:iphone )?"
                 r"(?:x[rs]?|se|\d{1,2}(?: pro max| pro| plus| mini)?) "
                 r"(?:contigo|com voce|com voces|com vc) "
-                r"(?:a|ha|faz) (?:uns|alguns|\d+) anos(?: rs+)?[.!]*",
+                r"(?:a|ha|faz) (?:uns|alguns|\d+) anos(?: atras)?(?: rs+)?[.!]*",
                 normalized_text,
             ):
                 return AgentDecision(
