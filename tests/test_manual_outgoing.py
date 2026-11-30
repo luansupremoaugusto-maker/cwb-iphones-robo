@@ -104,7 +104,9 @@ async def test_whatsapp_business_greeting_does_not_hold_initial_product_question
         await runtime.aclose()
 
 
-@pytest.mark.parametrize("greeting", ["Boa tarde", "Olá, boa tarde! Tudo bem?"])
+@pytest.mark.parametrize(
+    "greeting", ["Boa tarde", "Olá, boa tarde! Tudo bem?", "Bom dia meu amigo\nTd bem?"]
+)
 @pytest.mark.parametrize("business_greeted", [True, False])
 async def test_standalone_greeting_keeps_bot_available_for_payment_question(greeting, business_greeted):
     runtime = build_runtime(_settings())

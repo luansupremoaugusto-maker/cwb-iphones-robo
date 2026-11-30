@@ -181,7 +181,8 @@ def standalone_greeting(text: str) -> str | None:
     """Return the salutation when the message contains only a greeting."""
     greeting = re.fullmatch(
         r"(?:(oi+|ola)[!.,? ]*)?(bom dia|boa tarde|boa noite)?"
-        r"(?:[!.,? ]*tudo bem)?[!.,? ]*",
+        r"(?:[!.,? ]+(?:meu amigo|minha amiga))?"
+        r"(?:[!.,? ]*(?:tudo|td) bem)?[!.,? ]*",
         _normalize(text),
     )
     if greeting and (greeting[1] or greeting[2]):
@@ -2899,6 +2900,63 @@ class AgentService:
                 return AgentDecision(
                     reply=f"{salutation.capitalize()}! 😊 Como posso te ajudar?",
                     confidence="high",
+                )
+            if re.fullmatch(
+                r"(?:ja )?comprei (?:um )?(?:iphone )?"
+                r"(?:x[rs]?|se|\d{1,2}(?: pro max| pro| plus| mini)?) "
+                r"(?:contigo|com voce|com voces|com vc) "
+                r"(?:a|ha|faz) (?:uns|alguns|\d+) anos(?: atras)?(?: rs+)?[.!]*",
+                normalized_text,
+            ):
+                return AgentDecision(
+                    reply="Que bom falar com você de novo! 😊 Como posso te ajudar hoje?",
+                    confidence="high",
+                )
+            catalog_query = None
+            previous_reply = ""
+            if re.fullmatch(
+                r"(?:preciso de|quero|estou procurando) (?:um|outro) iphone"
+                r"(?: (?:semi\s*novo|lacrado))?[.!?]*",
+                normalized_text,
+            ):
+                condition = (
+                    " seminovo" if _has_seminovo_reference(normalized_text)
+                    else " lacrado" if _has_sealed_reference(normalized_text)
+                    else ""
+                )
+                catalog_query = f"Quais modelos de iPhone{condition} estão disponíveis?"
+            elif re.fullmatch(
+                r"(?:tem|teria) mais (?:algum|outro) (?:iphone )?semi\s*novo[.!?]*",
+                normalized_text,
+            ):
+                previous_reply = next(
+                    (
+                        entry.get("content", "")
+                        for entry in reversed(history or [])
+                        if entry.get("role") == "assistant"
+                    ),
+                    "",
+                )
+                previous_context = _normalize(previous_reply)
+                if re.search(r"\biphone\b", previous_context) and _has_seminovo_reference(
+                    previous_context
+                ):
+                    catalog_query = "Quais iPhones seminovos estão disponíveis?"
+            if catalog_query and not trade_in_em_andamento(history):
+                decision = await self._try_available_products(catalog_query)
+                if decision and previous_reply:
+                    stock_section = decision.reply.partition("\n\n")[2]
+                    if stock_section and stock_section in previous_reply:
+                        return AgentDecision(
+                            reply="No momento, esses são todos os iPhones seminovos disponíveis.",
+                            confidence="high",
+                        )
+                return protect_customer_decision(
+                    decision
+                    or AgentDecision(
+                        reply="Não consegui confirmar a lista de iPhones agora.",
+                        confidence="medium",
+                    )
                 )
             # Resolve shorthand before the generic catalog and semantic routes.
             stock_model = re.fullmatch(
