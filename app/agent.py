@@ -2923,6 +2923,13 @@ class AgentService:
             catalog_query = None
             previous_reply = ""
             if re.fullmatch(
+                r"(?:(?:voce|voces|vc|vcs) )?(?:tem|teria|vende|vendem|possui|possuem) "
+                r"(?:alguns? |um )?(?:celular(?:es)?|aparelhos?|iphones?) "
+                r"(?:usados?|semi[ -]?novos?)(?: disponive(?:l|is))?[.!?]*",
+                normalized_text,
+            ):
+                catalog_query = "Quais iPhones seminovos estão disponíveis?"
+            elif re.fullmatch(
                 r"(?:preciso de|quero|estou procurando) (?:um|outro) iphone"
                 r"(?: (?:semi\s*novo|lacrado))?[.!?]*",
                 normalized_text,

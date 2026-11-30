@@ -459,6 +459,47 @@ async def test_sealed_shipping_followup_requires_advance_payment(tmp_path):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("question", ["Vcs tem celular usado?", "Vocês têm celulares seminovos?"])
+async def test_generic_used_phone_question_lists_full_stock_after_store_question(
+    tmp_path, question
+):
+    agent = build_agent(tmp_path)
+    original = agent.cache.items[0]
+    model_names = ("iPhone 17 Pro", "iPhone 17", "iPhone 16e", "iPhone 16 Pro Max", "iPhone 15")
+    for name in model_names:
+        agent.cache.items.append(
+            original.model_copy(
+                update={"external_id": name, "name": name, "search_text": f"{name} seminovo"}
+            )
+        )
+    agent.cache.items.append(
+        original.model_copy(
+            update={
+                "external_id": "sealed-phone",
+                "name": "iPhone 17e",
+                "condition": "LACRADO",
+                "search_text": "iPhone 17e lacrado",
+            }
+        )
+    )
+    history = [
+        {"role": "user", "content": "Bom dia"},
+        {"role": "assistant", "content": "Bom dia! Como posso te ajudar?"},
+        {"role": "user", "content": "Vcs tem loja?"},
+        {"role": "assistant", "content": "Sim, temos loja física. Posso marcar uma visita?"},
+        {"role": "user", "content": "Tô vendo ainda"},
+    ]
+
+    decision = await agent.respond(question, history=history)
+
+    assert not decision.handoff
+    assert "Seminovos disponíveis para venda:" in decision.reply
+    for name in ("iPhone 13 Pro Max", *model_names):
+        assert name in decision.reply.splitlines()
+    assert "iPhone 17e" not in decision.reply
+
+
+@pytest.mark.asyncio
 async def test_used_iphone_list_request_beats_shipping_followup_history(tmp_path):
     agent = build_agent(tmp_path)
 
