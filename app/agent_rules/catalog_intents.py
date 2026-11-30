@@ -623,8 +623,10 @@ def _is_accessory_catalog_request(text: str) -> bool:
 
 def _is_accessory_inclusion_question(text: str) -> bool:
     normalized = _normalize(text)
+    if re.fullmatch(r"garantia\s+(?:e|com)\s+acessorios?[.!?]*", normalized):
+        return True
     accessory = (
-        r"(?:fontes?|carregador(?:es)?|cabos?|acessorios?|"
+        r"(?:fontes?|carregador(?:es)?|carregadoe|cabos?|acessorios?|"
         r"capinhas?|capas?|cases?|peliculas?|protetores?)"
     )
     if not re.search(rf"\b{accessory}\b", normalized):
