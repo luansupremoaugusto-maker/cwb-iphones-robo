@@ -55,6 +55,36 @@ PRODUCT_CONTEXT = (
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("in_stock", [True, False])
+@pytest.mark.parametrize("separator", ["? E ", " e "])
+async def test_model_availability_and_delivery_to_colombo(tmp_path, in_stock, separator):
+    agent = build_agent(tmp_path)
+    if in_stock:
+        agent.cache.items.append(
+            agent.cache.items[0].model_copy(
+                update={
+                    "external_id": "iphone-15-pro-max-256",
+                    "name": "iPhone 15 Pro Max",
+                    "search_text": "iphone 15 pro max 256gb verde alpino seminovo",
+                }
+            )
+        )
+    decision = await agent.respond(
+        f"Oi tudo bem? Tenho interesse no 15 pro Max, vcs tem disponível ainda{separator}"
+        "se faz entrega na região de Colombo?"
+    )
+
+    assert "Colombo" in decision.reply
+    assert "bairro ou CEP" in decision.reply
+    assert "iPhone 13 Pro Max" not in decision.reply
+    assert ("iphone-15-pro-max-256" in decision.product_references) == in_stock
+    if in_stock:
+        assert "iPhone 15 Pro Max" in decision.reply
+    else:
+        assert "não localizei" in decision.reply.lower()
+
+
+@pytest.mark.asyncio
 async def test_same_day_dispatch_after_delivery_question(tmp_path):
     agent = build_agent(tmp_path)
     history = [{"role": "assistant", "content": PRODUCT_CONTEXT}]

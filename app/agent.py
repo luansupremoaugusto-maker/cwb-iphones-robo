@@ -3658,6 +3658,39 @@ class AgentService:
 
         delivery_pickup_decision = self._try_delivery_or_pickup(text, history)
         if delivery_pickup_decision is not None:
+            clauses = re.split(
+                r"[?!;\n]+\s*(?:e\s+)?|\s+e\s+(?=(?:se\s+)?"
+                r"(?:(?:voc[eê]s|vcs)\s+)?(?:faz\w*\s+entrega|entregam|"
+                r"tem\s+entrega|posso\s+retirar)\b)",
+                text,
+                flags=re.IGNORECASE,
+            )
+            catalog_clauses = [
+                clause.strip()
+                for clause in clauses
+                if _requested_iphone_model_keys(clause)
+                and _is_product_availability_request(clause, history)
+            ]
+            if len(clauses) > 1 and catalog_clauses:
+                catalog_decision = await self._try_product_availability(
+                    "\n".join(catalog_clauses),
+                    history=history,
+                    image_description=image_description,
+                    report_unavailable_models=True,
+                )
+                if catalog_decision is not None:
+                    return protect_customer_decision(
+                        catalog_decision.model_copy(
+                            update={
+                                "reply": f"{catalog_decision.reply}\n\n{delivery_pickup_decision.reply}",
+                                "handoff": catalog_decision.handoff or delivery_pickup_decision.handoff,
+                                "handoff_reason": (
+                                    catalog_decision.handoff_reason
+                                    or delivery_pickup_decision.handoff_reason
+                                ),
+                            }
+                        )
+                    )
             return protect_customer_decision(delivery_pickup_decision)
 
         if _is_handoff_confirmation(text, history):
