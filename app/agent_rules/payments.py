@@ -641,7 +641,12 @@ def _parse_entry_amount(raw_value: str) -> float | None:
     if multiplier in _ENTRY_AMOUNT_WORD_MULTIPLIERS:
         return float(_ENTRY_AMOUNT_WORD_MULTIPLIERS[multiplier] * 1000 + hundreds)
     numeric_multiplier = _parse_brl_amount(multiplier)
-    return numeric_multiplier * 1000 + hundreds if numeric_multiplier is not None else None
+    if numeric_multiplier is None:
+        return None
+    # In an entry like "2000 mil", the digits already spell out the thousands.
+    if numeric_multiplier >= 1000 and not hundreds:
+        return numeric_multiplier
+    return numeric_multiplier * 1000 + hundreds
 
 def _extract_entry_amount(text: str) -> float | None:
     normalized = _normalize(text)
