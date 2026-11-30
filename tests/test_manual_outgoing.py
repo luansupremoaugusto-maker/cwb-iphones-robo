@@ -148,6 +148,47 @@ async def test_standalone_greeting_keeps_bot_available_for_payment_question(gree
         await runtime.aclose()
 
 
+@pytest.mark.parametrize("away_first", [False, True])
+async def test_business_away_message_does_not_suppress_bot_greeting(away_first):
+    runtime = build_runtime(_settings(), offline=True)
+    phone = "5511888888887"
+    runtime.processor._send_customer = AsyncMock()
+    greeting = {
+        "phone": phone,
+        "messageId": "customer-greeting",
+        "fromMe": False,
+        "text": {"message": "Oiiii"},
+    }
+    business_greeting = {
+        "phone": phone,
+        "messageId": "business-greeting",
+        "fromMe": True,
+        "text": {"message": "Cwb.iphones agradece seu contato. Como podemos ajudar?"},
+    }
+    away_message = {
+        "phone": phone,
+        "messageId": "business-away",
+        "fromMe": True,
+        "text": {
+            "message": (
+                "Agradecemos sua mensagem. Não estamos disponíveis no momento, "
+                "mas entraremos em contato assim que possível."
+            ),
+        },
+    }
+    automatic_replies = (
+        [away_message, business_greeting] if away_first else [business_greeting, away_message]
+    )
+    try:
+        await runtime.processor.process_batch([greeting, *automatic_replies])
+
+        runtime.processor._send_customer.assert_awaited_once()
+        assert "Como posso te ajudar?" in runtime.processor._send_customer.await_args.args[1]
+        assert runtime.repository.get_conversation(phone).status == "bot_active"
+    finally:
+        await runtime.aclose()
+
+
 async def test_manual_message_becomes_context_and_holds_pending_bot_reply():
     runtime = build_runtime(_settings(), offline=True)
     phone = "5511888888888"
