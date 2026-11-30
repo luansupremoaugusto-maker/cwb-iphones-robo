@@ -1,7 +1,14 @@
 {$DOMAIN} {
-    request_body {
-        max_size {$MAX_REQUEST_BODY_BYTES:1000000}
-    }
-    encode gzip
-    reverse_proxy app:8000
+	request_body {
+		max_size {$MAX_REQUEST_BODY_BYTES:1000000}
+	}
+	encode gzip
+	reverse_proxy {$CWB_UPSTREAMS:app:8000 app-standby:8000} {
+		lb_policy first
+		lb_try_duration 3s
+		fail_duration 5s
+		health_uri /health
+		health_interval 2s
+		health_timeout 2s
+	}
 }

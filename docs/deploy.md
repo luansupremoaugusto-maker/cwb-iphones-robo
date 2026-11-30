@@ -29,6 +29,13 @@ Valide `https://SEU_DOMINIO/health` e `https://SEU_DOMINIO/ready`. O endpoint
 `ready` só fica pronto quando banco, OpenAI, Mercado Phone, Google Sheets e Z-API
 estiverem configurados.
 
+Em produção, o workflow Deploy VPS usa `scripts/rollout-vps.sh` para atualizar
+as duas instâncias web em sequência. O Caddy passa a preferir a instância de
+reserva após ela passar no `/ready`, enquanto a principal é atualizada. Depois
+volta a preferir a principal e atualiza o worker. Durante a troca do worker, os
+webhooks continuam entrando na fila persistente. Para uma atualização manual
+de uma VPS em operação, use o mesmo script a partir da raiz do projeto.
+
 ## Webhook
 
 Cadastre na Z-API:

@@ -8,7 +8,7 @@ on:
 
 concurrency:
   group: deploy-vps
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -67,7 +67,6 @@ jobs:
           git checkout --detach "$DEPLOY_SHA"
           active_vps_sha="$(git rev-parse HEAD)"
           test "$active_vps_sha" = "$DEPLOY_SHA"
-          printf 'Active VPS SHA: %s\n' "$active_vps_sha"
 
           if grep -q '^OPENAI_MODEL=' .env.local; then
             sed -i 's/^OPENAI_MODEL=.*/OPENAI_MODEL=gpt-6-luna/' .env.local
@@ -102,7 +101,8 @@ jobs:
             echo "Skipping stale deployment $DEPLOY_SHA; current main is $latest_main_sha"
             exit 0
           fi
-          docker compose --env-file .env.local up -d --build
+          bash scripts/rollout-vps.sh
+          printf 'Active VPS SHA: %s\n' "$active_vps_sha"
           docker compose --env-file .env.local ps
           docker compose --env-file .env.local exec -T app python - <<'PY'
           import asyncio
