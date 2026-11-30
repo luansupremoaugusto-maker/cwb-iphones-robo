@@ -360,13 +360,10 @@ async def test_photo_request_also_returns_requested_installment_simulation(
     assert decision.handoff is False
     assert decision.image_urls == ["https://photos.example/iphone-15.jpg"]
     assert "Parcelamento do iPhone 15" in decision.reply
-    if requested_count is None:
-        assert "1x de" in decision.reply
-        assert "18x de" in decision.reply
-    else:
+    assert "1x de" in decision.reply
+    assert "18x de" in decision.reply
+    if requested_count is not None:
         assert f"{requested_count}x de" in decision.reply
-        assert "1x de" not in decision.reply
-        assert "18x de" not in decision.reply
 
 
 @pytest.mark.asyncio

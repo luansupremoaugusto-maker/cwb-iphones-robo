@@ -482,6 +482,22 @@ class MessageProcessor:
             return
 
         combined_text = "\n".join(text_parts).strip()
+        reference_id = next(
+            (
+                reference
+                for incoming in reversed(incoming_messages)
+                if isinstance(reference := incoming.raw.get("referenceMessageId"), str)
+                and reference
+            ),
+            None,
+        )
+        if reference_id:
+            referenced = self.repository.recent_messages(
+                phone, limit=1, outbound_provider_id=reference_id
+            )
+            if referenced:
+                previous_history.append({**referenced[0], "whatsapp_quote": "true"})
+
         combined_image_description = "\n".join(image_descriptions).strip() or None
         try:
             decision = await self.agent.respond(

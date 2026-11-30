@@ -2901,6 +2901,10 @@ class AgentService:
         history: list[dict[str, str]] | None = None,
         image_description: str | None = None,
     ) -> AgentDecision:
+        quoted_offer = None
+        if history and history[-1].get("whatsapp_quote") == "true":
+            quoted_offer = history[-1]
+            history = history[:-1]
         if not image_description:
             normalized_text = _normalize(text)
             salutation = standalone_greeting(text)
@@ -3734,7 +3738,8 @@ class AgentService:
                     )
                 )
 
-        quoted_installments = await self._try_quoted_iphone_installments(text, history)
+        quote_history = [*(history or []), quoted_offer] if quoted_offer else history
+        quoted_installments = await self._try_quoted_iphone_installments(text, quote_history)
         if quoted_installments is not None:
             return protect_customer_decision(quoted_installments)
 
@@ -4589,17 +4594,12 @@ class AgentService:
         self,
         query: str,
         result: dict[str, Any],
-        *,
-        installments: int | None = None,
-        max_installments: int | None = None,
     ) -> AgentDecision | None:
         """Simulate both confirmed conditions when only condition is ambiguous."""
         from app.agent_handlers.payments import (
             _try_ambiguous_condition_installment_tables as _agent_handler,
         )
-        return await _agent_handler(
-            self, query, result, installments=installments, max_installments=max_installments
-        )
+        return await _agent_handler(self, query, result)
 
     async def _try_full_installment_table(
         self,

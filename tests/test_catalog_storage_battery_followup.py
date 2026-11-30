@@ -92,8 +92,8 @@ async def test_storage_and_battery_preferences_follow_product_image(
             history=history,
         )
         assert "18x de R$ 244,09 (total R$ 4.393,56)" in installment.reply
-        assert "R$ 843,56" in installment.reply
-        assert "\n1x de" not in installment.reply
+        assert "R$ 843,56" not in installment.reply
+        assert "\n1x de" in installment.reply
     else:
         assert broadened.product_references == []
         assert "Você prefere manter a capacidade ou a saúde da bateria?" in broadened.reply
