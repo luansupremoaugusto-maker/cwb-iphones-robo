@@ -104,9 +104,12 @@ async def test_whatsapp_business_greeting_does_not_hold_initial_product_question
         await runtime.aclose()
 
 
-@pytest.mark.parametrize("greeting", ["Boa tarde", "Olá, boa tarde! Tudo bem?"])
+@pytest.mark.parametrize("greeting", ["Oii", "Boa tarde", "Olá, boa tarde! Tudo bem?"])
 @pytest.mark.parametrize("business_greeted", [True, False])
-async def test_standalone_greeting_keeps_bot_available_for_payment_question(greeting, business_greeted):
+@pytest.mark.parametrize("business_sent_away", [True, False])
+async def test_standalone_greeting_keeps_bot_available_for_payment_question(
+    greeting, business_greeted, business_sent_away
+):
     runtime = build_runtime(_settings())
     phone = "5511888888887"
     runtime.processor._send_customer = AsyncMock()
@@ -122,10 +125,22 @@ async def test_standalone_greeting_keeps_bot_available_for_payment_question(gree
         "fromApi": False,
         "text": {"message": "Cwb.iphones agradece seu contato. Como podemos ajudar?"},
     }
+    auto_away = {
+        **auto_greeting,
+        "messageId": "business-away",
+        "text": {
+            "message": (
+                "Agradecemos sua mensagem. Não estamos disponíveis no momento, "
+                "mas entraremos em contato assim que possível."
+            )
+        },
+    }
     try:
         batch = [{**incoming, "messageId": "greeting", "text": {"message": greeting}}]
         if business_greeted:
             batch.append(auto_greeting)
+        if business_sent_away:
+            batch.append(auto_away)
         await runtime.processor.process_batch(batch)
         assert runtime.repository.recent_messages(phone, limit=1)[0]["content"] == greeting
         await runtime.processor.process_batch([
@@ -139,8 +154,9 @@ async def test_standalone_greeting_keeps_bot_available_for_payment_question(gree
         replies = [
             call.args[1] for call in runtime.processor._send_customer.await_args_list
         ]
-        assert len(replies) == (1 if business_greeted else 2)
-        if not business_greeted:
+        bot_should_greet = business_sent_away or not business_greeted
+        assert len(replies) == (2 if bot_should_greet else 1)
+        if bot_should_greet:
             assert "Como posso te ajudar?" in replies[0]
         assert "Não parcelamos no boleto" in replies[-1]
         runtime.processor._notify_admins.assert_not_awaited()

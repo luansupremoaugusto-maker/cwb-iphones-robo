@@ -196,6 +196,7 @@ class MessageProcessor:
         """Process all messages in one durable debounce window as one turn."""
         grouped: dict[str, list[IncomingMessage]] = defaultdict(list)
         business_greeted_phones: set[str] = set()
+        business_away_phones: set[str] = set()
         for payload in payloads:
             incoming = normalize_received_callback(payload)
             if not incoming.phone:
@@ -209,6 +210,8 @@ class MessageProcessor:
                 if auto_reply_reason:
                     if auto_reply_reason == "whatsapp_business_greeting":
                         business_greeted_phones.add(incoming.phone)
+                    elif auto_reply_reason == "whatsapp_business_away_message":
+                        business_away_phones.add(incoming.phone)
                     self.repository.audit(
                         "ignored_event",
                         incoming.phone,
@@ -237,9 +240,11 @@ class MessageProcessor:
                 continue
             grouped[incoming.phone].append(incoming)
 
+        # An away reply tells the customer to wait, so the bot should still greet.
+        business_welcomed_phones = business_greeted_phones - business_away_phones
         for phone, incoming_messages in grouped.items():
             await self._process_phone_batch(
-                phone, incoming_messages, business_greeted=phone in business_greeted_phones
+                phone, incoming_messages, business_greeted=phone in business_welcomed_phones
             )
 
     async def _store_inbound_without_response(self, incoming_messages: list[IncomingMessage]) -> None:
