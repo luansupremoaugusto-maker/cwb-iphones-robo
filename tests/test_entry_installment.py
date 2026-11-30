@@ -278,6 +278,53 @@ async def test_spoken_entry_uses_amount_adjacent_to_entry_marker(
         assert "4x de R$ 768,07" not in decision.reply
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("available", [True, False])
+async def test_catalog_screenshot_cash_entry_keeps_installment_intent(tmp_path, available):
+    item = InventoryItem(
+        external_id="mercado:iphone-16-pro-max",
+        name="iPhone 16 Pro Max",
+        capacity="256 GB",
+        color="Titânio-deserto",
+        condition="seminovo",
+        battery_health=89,
+        price_brl=5170,
+        availability="Disponível para venda",
+        quantity=1,
+        category="Celular",
+        source="mercado_phone",
+        search_text="iphone 16 pro max 256 gb titanio deserto seminovo",
+    )
+    settings = Settings(google_sheets_enabled=False, mercado_cache_ttl_seconds=60)
+    cache = StoreCatalogCache(
+        FakeMercadoClient([item] if available else []),
+        settings,
+        cache_path=tmp_path / "inventory.json",
+    )
+    cache.last_refresh = time.time()
+    agent = AgentService(cache, FAQStore(settings.faq_file), settings, offline=True)
+
+    decision = await agent.respond(
+        "Queria ver sobre esse iPhone\n"
+        "2000 mil de entrada\n"
+        "Em quantas vezes consegue fazer sem juros",
+        history=[{"role": "user", "content": "Boa tarde tudo bem?"}],
+        image_description=(
+            "Anúncio do iPhone 16 Pro Max 256 GB Titânio-deserto, "
+            "bateria 89%, preço à vista R$ 5.170,00 ou 18x de R$ 355,47."
+        ),
+    )
+
+    assert "lista de avaliação" not in decision.reply.lower()
+    assert "Não há parcelamento sem juros" in decision.reply
+    if available:
+        assert "Entrada à vista: R$ 2.000,00" in decision.reply
+        assert "Saldo restante para parcelar: R$ 3.170,00" in decision.reply
+    else:
+        assert "confirmar o preço atual do iPhone 16 pro max 256 GB" in decision.reply
+        assert "R$ 5.170,00" not in decision.reply
+
+
 def test_faq_allows_payment_with_multiple_cards():
     faq = FAQStore("data/faq.yaml")
 

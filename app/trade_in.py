@@ -1167,6 +1167,14 @@ def _has_owned_iphone_business_offer(text: str) -> bool:
 def _has_device_offer(text: str) -> bool:
     """Detect an offer of a device, not a generic payment method."""
     text = _PAYMENT_METHOD_ACCEPTANCE_RE.sub("", text)
+    # The amount can follow the product of interest in a grouped turn.
+    # Keep "esse iPhone, 2 mil de entrada" from linking the phone to the entry.
+    text = re.sub(
+        r"(?:\br\$\s*\d[\d.,]*|\b\d[\d.,]*\s*(?:mil|reais|k)"
+        r"|\b\d{3,}|\bmil)\s+de\s+entrada\b",
+        " ",
+        text,
+    )
     if _EXPLICIT_OWNED_IPHONE_TRADE_TARGET_RE.search(text):
         return not _NON_APPLE_RE.search(text)
     # A WhatsApp typo such as "eutenho" can join "eu" and "tenho". The

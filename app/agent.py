@@ -3160,6 +3160,43 @@ class AgentService:
                 ),
                 confidence="high",
             )
+        if (
+            image_description
+            and _is_no_interest_installment_question(text)
+            and _extract_entry_amount(text) is not None
+            and not is_trade_in_context_request(text, history)
+        ):
+            product_query = _visual_catalog_search_query(
+                image_description, list(getattr(self.cache, "items", []) or [])
+            )
+            rates = format_installment_rates(ask_for_model=False)
+            if product_query:
+                installment_query = product_query
+                battery_health = _requested_battery_health(image_description)
+                if battery_health is not None:
+                    installment_query += f" bateria {battery_health:g}%"
+                installment = await self._try_entry_installment(
+                    f"{text}\n{installment_query}", history
+                )
+                if installment is not None:
+                    if not installment.reply.startswith(rates):
+                        installment = installment.model_copy(
+                            update={"reply": f"{rates}\n\n{installment.reply}"}
+                        )
+                    return protect_customer_decision(installment)
+                followup = (
+                    f"Não consegui confirmar o preço atual do {product_query} "
+                    "para simular o saldo com essa entrada."
+                )
+            else:
+                followup = (
+                    "Você pode confirmar o modelo e a capacidade do iPhone da foto? "
+                    "Assim consigo consultar o preço e simular o saldo com a entrada."
+                )
+            return AgentDecision(
+                reply=f"{rates}\n\n{followup}",
+                confidence="high",
+            )
         image_availability_models = _explicit_image_availability_query(
             text,
             image_description,
