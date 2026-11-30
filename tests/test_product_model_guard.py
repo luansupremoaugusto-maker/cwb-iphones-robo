@@ -232,6 +232,64 @@ def build_agent(tmp_path):
     return AgentService(cache, FAQStore(settings.faq_file), settings, offline=True)
 
 
+async def test_returning_customer_gets_complete_iphone_stock_and_used_followup(tmp_path):
+    agent = build_agent(tmp_path)
+    agent.cache.items = [
+        InventoryItem(
+            external_id=str(index),
+            name=name,
+            category="Celular" if name.startswith("iPhone") else "Tablet",
+            capacity="256 GB",
+            color="Preto",
+            source="mercado_phone",
+            condition="seminovo",
+            availability="Disponivel para venda",
+            quantity=1,
+            price_brl=price,
+            search_text=f"{name} 256 gb seminovo",
+        )
+        for index, (name, price) in enumerate([
+            ("iPhone 16 Pro Max", 5170),
+            ("iPhone 15 Plus", 3250),
+            ("iPhone 14", 2700),
+            ("iPhone 13", 2200),
+            ("iPad 11", 2100),
+        ])
+    ]
+    history = [{"role": "user", "content": "Bom dia meu amigo\nTd bem?"}]
+    past_purchase = "Comprei um xr contigo a uns anos atrás rs"
+    welcome = await agent.respond(past_purchase, history=history)
+    assert "de novo" in welcome.reply
+    history.extend([
+        {"role": "user", "content": past_purchase},
+        {"role": "assistant", "content": welcome.reply},
+    ])
+
+    request = "Preciso de outro iPhone"
+    catalog = await agent.respond(request, history=history)
+    used_prices = ("5.170,00", "3.250,00", "2.700,00", "2.200,00")
+    assert all(price in catalog.reply for price in used_prices)
+    assert "por encomenda" in catalog.reply
+    assert "iPad" not in catalog.reply
+    history.extend([
+        {"role": "user", "content": request},
+        {"role": "assistant", "content": catalog.reply},
+    ])
+
+    followup = "Tem mais algum semi novo?"
+    unchanged = await agent.respond(followup, history=history)
+    assert unchanged.reply == "No momento, esses são todos os iPhones seminovos disponíveis."
+
+    history[-1]["content"] = (
+        "Encontrei estas opções de iPhone disponíveis:\n"
+        "• IPHONE 16 PRO MAX — PRETO — 256GB — SEMINOVO — R$ 5.170,00"
+    )
+    full_used_list = await agent.respond(followup, history=history)
+    assert all(price in full_used_list.reply for price in used_prices)
+    assert "por encomenda" not in full_used_list.reply
+    assert "iPad" not in full_used_list.reply
+
+
 async def test_permission_to_send_iphone_specs_waits_for_details(tmp_path):
     agent = build_agent(tmp_path)
     history = [

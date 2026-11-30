@@ -155,7 +155,7 @@ def _format_product_availability(
             formatted_lines.extend(
                 [
                     "",
-                    "Os lacrados são por encomenda, com prazo de 1 semana. A retirada pode ser "
+                    "O prazo dos lacrados por encomenda é de 1 semana. A retirada pode ser "
                     "feita pessoalmente no escritório, com horário marcado e pagamento na hora. "
                     "Para envio, inclusive "
                     "por motoboy ou Sedex, o pagamento deve ser antecipado antes do despacho.",
@@ -319,7 +319,7 @@ def _format_available_products(
         lines.extend(["", "📦 Novos lacrados por encomenda:"])
         lines.extend(grouped_lines(lacrados))
         lines.append(
-            "\nOs lacrados são por encomenda, com prazo de 1 semana. A retirada pode ser "
+            "\nO prazo dos lacrados por encomenda é de 1 semana. A retirada pode ser "
             "feita pessoalmente no escritório, com horário marcado e pagamento na hora. "
             "Para envio, inclusive "
             "por motoboy ou Sedex, o pagamento deve ser antecipado antes do despacho."
