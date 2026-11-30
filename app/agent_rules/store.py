@@ -11,10 +11,8 @@ from app.agent import (
     WEEKDAY_LABELS,
     ZoneInfo,
     ZoneInfoNotFoundError,
-    _has_pronta_entrega_reference,
     _has_sealed_reference,
     _is_available_list_request,
-    _is_contextual_pronta_entrega_followup,
     _is_product_availability_request,
     _is_sealed_catalog_list_request,
     _normalize,
@@ -24,6 +22,16 @@ from app.agent import (
     timedelta,
     timezone,
 )
+
+_READY_STOCK_PHRASE = re.compile(r"\bpronta\s+entrega\b")
+
+
+def _has_shipping_reference(normalized: str) -> bool:
+    shipping_text, ready_stock_mentions = _READY_STOCK_PHRASE.subn(" ", normalized)
+    return bool(
+        re.search(r"\b(?:entrega|entregam|entregas)\b", shipping_text)
+        or (ready_stock_mentions and re.search(r"\b(?:sedex|motoboy|frete)\b", shipping_text))
+    )
 
 def _store_now() -> datetime:
     """Honor the app.agent compatibility hook before using the real clock."""
@@ -94,13 +102,7 @@ def _is_delivery_or_pickup_request(
     normalized = _normalize(text)
     if not normalized or _has_sealed_reference(normalized):
         return False
-    if _has_pronta_entrega_reference(text) and (
-        _is_available_list_request(text)
-        or _is_product_availability_request(text)
-        or _is_contextual_pronta_entrega_followup(text, history)
-    ):
-        return False
-    has_delivery = bool(re.search(r"\b(?:entrega|entregam|entregas)\b", normalized))
+    has_delivery = _has_shipping_reference(normalized)
     has_pickup = _has_pickup_reference(normalized)
     return has_delivery or has_pickup or _is_delivery_followup_request(text, history)
 
@@ -204,7 +206,7 @@ def _is_delivery_followup_request(
     history: list[dict[str, str]] | None,
 ) -> bool:
     """Keep a short shipping confirmation in the delivery flow after the FAQ answer."""
-    normalized = _normalize(text)
+    normalized = _READY_STOCK_PHRASE.sub(" ", _normalize(text)).strip()
     if not normalized:
         return False
     if _is_available_list_request(text):
@@ -347,7 +349,7 @@ def _delivery_or_pickup_reply(
             faq.get("retirada")
             or "Você pode retirar pessoalmente em nosso escritório, com horário marcado. O pagamento é feito na hora da retirada."
         )
-    if force_delivery or re.search(r"\b(?:entrega|entregam|entregas)\b", normalized):
+    if force_delivery or _has_shipping_reference(normalized):
         if re.search(r"\b(?:em|de|para|pra)\s+colombo\b", normalized):
             replies.append(
                 "Sim, fazemos entregas em Colombo. O pagamento é antecipado. "
