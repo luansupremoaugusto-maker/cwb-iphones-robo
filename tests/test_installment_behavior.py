@@ -85,6 +85,66 @@ def build_cache(tmp_path):
     return cache, settings
 
 
+@pytest.mark.asyncio
+async def test_installments_for_two_quoted_iphones_at_same_price(tmp_path):
+    cache, settings = build_cache(tmp_path)
+    cache.items = [
+        InventoryItem(
+            external_id=f"{model}-{capacity}",
+            name=model,
+            category="Celular",
+            capacity=f"{capacity} GB",
+            price_brl=price,
+            condition="seminovo",
+            availability="Disponível para venda",
+            quantity=1,
+            battery_health=battery,
+            color=color,
+            search_text=f"{model} {capacity} GB {color} seminovo",
+        )
+        for model, capacity, price, battery, color in (
+            ("iPhone 14", 256, 2250, 92, "vermelho"),
+            ("iPhone 14 Plus", 128, 2250, 95, "meia-noite"),
+            ("iPhone 14 Plus", 256, 2200, 81, "meia-noite"),
+            ("iPhone 14 Plus", 512, 2460, 95, "meia-noite"),
+        )
+    ]
+    agent = AgentService(cache, FAQStore(settings.faq_file), settings, offline=True)
+    history = [
+        {
+            "role": "assistant",
+            "content": (
+                "Temos seminovos disponíveis:\n"
+                "• iPhone 14 256GB vermelho, bateria 92%: R$ 2.250\n"
+                "• iPhone 14 Plus 128GB meia-noite, bateria 95%: R$ 2.250\n"
+                "• iPhone 14 Plus 256GB meia-noite, bateria 81%: R$ 2.200\n"
+                "• iPhone 14 Plus 512GB meia-noite, bateria 95%: R$ 2.460"
+            ),
+        }
+    ]
+    request = "Consegue simular pra mim quanto ficaria esses de 2.250 em ate 10x"
+    first = await agent.respond(request, history=history)
+    assert "iPhone 14 256GB" in first.reply
+    assert "iPhone 14 Plus 128GB" in first.reply
+    assert first.reply.count("10x de R$") == 1
+    assert "11x de R$" not in first.reply
+    assert "512GB" not in first.reply
+    history.extend(
+        [{"role": "user", "content": request}, {"role": "assistant", "content": first.reply}]
+    )
+
+    undecided = await agent.respond("Ainda estou na dúvida de qual dele", history=history)
+    assert "iPhone 14 256GB" in undecided.reply
+    assert "iPhone 14 Plus 128GB" in undecided.reply
+    assert "10x de R$" not in undecided.reply
+
+    plus = await agent.respond("Tem como manda o do plus 128 tbem", history=history)
+    assert "iPhone 14 Plus 128GB" in plus.reply
+    assert "iPhone 14 256GB" not in plus.reply
+    assert "10x de R$" in plus.reply
+    assert "11x de R$" not in plus.reply
+
+
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
@@ -1121,9 +1181,13 @@ async def test_installment_followup_uses_current_condition_not_previous_table(
     assert f"R$ {other_condition_price}" not in decision.reply
 
 
+@pytest.mark.parametrize(
+    ("message", "includes_smaller_counts"),
+    [("Quanto fica em 10x?", False), ("Consegue simular em até 10x?", True)],
+)
 @pytest.mark.asyncio
 async def test_installment_followup_after_ready_stock_question_uses_offered_macbook_neo(
-    tmp_path,
+    tmp_path, message, includes_smaller_counts,
 ):
     cache, settings = build_cache(tmp_path)
     cache.items = []
@@ -1147,7 +1211,7 @@ async def test_installment_followup_after_ready_stock_question_uses_offered_macb
     agent = AgentService(cache, FAQStore(settings.faq_file), settings, offline=True)
 
     decision = await agent.respond(
-        "Quanto fica em 10x?",
+        message,
         history=[
             {"role": "user", "content": "Oi, vc tem Mac neo?"},
             {
@@ -1180,6 +1244,8 @@ async def test_installment_followup_after_ready_stock_question_uses_offered_macb
     assert "Parcelamento do MacBook Neo 2026 13 256 GB" in decision.reply
     assert "Preço à vista: R$ 4.800,00" in decision.reply
     assert "10x de R$" in decision.reply
+    assert ("1x de R$" in decision.reply) == includes_smaller_counts
+    assert "11x de R$" not in decision.reply
 
 
 @pytest.mark.parametrize(

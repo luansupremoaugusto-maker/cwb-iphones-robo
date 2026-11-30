@@ -1144,6 +1144,135 @@ def _customer_installment_price_reference(text: str) -> float | None:
             return amount
     return None
 
+
+_QUOTED_OPTION_AMOUNT = r"(?:\d{1,3}(?:\.\d{3})+|\d{3,})(?:,\d{2})?"
+_QUOTED_PRICE_SELECTION = re.compile(
+    rf"\b(?:esses|essas|estes|estas|os|as|aqueles|aquelas)"
+    rf"\s+(?:dois\s+|duas\s+)?de\s+(?:r\s*\$\s*)?(?P<amount>{_QUOTED_OPTION_AMOUNT})\b"
+)
+_QUOTED_OPTION_PRICE = re.compile(
+    rf"\br\s*\$\s*(?P<amount>{_QUOTED_OPTION_AMOUNT})\b",
+    re.IGNORECASE,
+)
+
+
+def _quoted_iphone_options(offer: str) -> list[tuple[float, str, str]]:
+    """Read separately priced units from the latest structured catalog quote."""
+    options: list[tuple[float, str, str]] = []
+    model_heading = ""
+    used_heading = False
+    for line in offer.splitlines():
+        line = line.strip()
+        normalized = _normalize(line)
+        if not line:
+            continue
+        price = _QUOTED_OPTION_PRICE.search(normalized)
+        if not price:
+            if _has_seminovo_reference(normalized) or _has_explicit_sealed_condition(normalized):
+                used_heading = _has_seminovo_reference(normalized)
+                model_heading = ""
+            elif _requested_iphone_model_keys(line) and not _requested_capacity_keys(line):
+                model_heading = line
+            continue
+        if not re.match(r"^[-•*]", line) and not _requested_iphone_model_keys(line):
+            continue
+        label = re.sub(r"^[-•*\s]+", "", line)
+        label = _QUOTED_OPTION_PRICE.sub("", label).strip(" :-—")
+        label = re.sub(r"\s*[:—]\s*(?=\|)", " ", label)
+        if not _requested_iphone_model_keys(label):
+            label = f"{model_heading} {label}".strip()
+        if len(_requested_iphone_model_keys(label)) != 1 or len(_requested_capacity_keys(label)) != 1:
+            continue
+        amount = _parse_brl_amount(price.group("amount"))
+        if amount is None:
+            continue
+        query = f"{label} R$ {price.group('amount')}"
+        if used_heading and not _has_explicit_sealed_condition(_normalize(label)):
+            query += " seminovo"
+        options.append((amount, query, label))
+    return list(dict.fromkeys(options))
+
+
+def _quoted_iphone_installment_request(
+    text: str, history: list[dict[str, str]] | None
+) -> tuple[float, list[tuple[str, str]], bool] | None:
+    """Resolve a price-group request and its immediate comparison follow-ups."""
+    normalized = _normalize(text)
+    if (
+        _is_photo_request(text)
+        or _is_payment_link_request(text)
+        or _is_boleto_payment_request(text)
+        or _extract_entry_amount(text) is not None
+    ):
+        return None
+
+    selection = _QUOTED_PRICE_SELECTION.search(normalized)
+    explicit_simulation = _is_full_installment_request(text) or _is_specific_installment_request(text)
+    if not selection and _requested_iphone_model_keys(text):
+        return None
+    comparison = bool(
+        re.fullmatch(
+            r"(?:ainda\s+)?(?:estou|to|fiquei)\s+na\s+duvida(?:\s+de\s+qual\s+"
+            r"(?:dele[s]?|dela[s]?|escolher))?|"
+            r"(?:quero|queria|gostaria de)\s+(?:ver\s+)?(?:para|pra)?\s*comparar(?:\s+no\s+caso)?",
+            normalized.strip(" ?!."),
+        )
+    )
+    variant_selection = re.search(
+        r"\b(?:manda(?:r)?|envia(?:r)?|simula(?:r)?)\b.{0,20}"
+        r"\b(?:do|da)\s+(?P<variant>plus|mini|pro(?:\s+max)?|air|normal)\s+"
+        r"(?P<capacity>64|128|256|512|1024)\s*(?:gb)?\b",
+        normalized,
+    )
+    if not (selection or comparison or variant_selection):
+        return None
+
+    recent_history = (history or [])[-12:]
+    previous_selection = next(
+        (
+            match
+            for entry in reversed(recent_history)
+            if entry.get("role") == "user"
+            for previous_text in (entry.get("content", ""),)
+            if _is_specific_installment_request(previous_text) or _is_full_installment_request(previous_text)
+            if (match := _QUOTED_PRICE_SELECTION.search(_normalize(previous_text)))
+        ),
+        None,
+    )
+    if not explicit_simulation and previous_selection is None:
+        return None
+    if (
+        selection
+        and not explicit_simulation
+        and not _QUOTED_PRICE_SELECTION.fullmatch(normalized.strip(" ?!."))
+    ):
+        return None
+    amount_match = selection or previous_selection
+    if not amount_match:
+        return None
+    amount = _parse_brl_amount(amount_match.group("amount"))
+    if amount is None:
+        return None
+
+    for entry in reversed(recent_history):
+        if entry.get("role") != "assistant":
+            continue
+        options = _quoted_iphone_options(entry.get("content", ""))
+        if not options:
+            continue
+        selected_options = [(query, label) for price, query, label in options if price == amount]
+        if variant_selection:
+            variant = variant_selection.group("variant")
+            capacity = variant_selection.group("capacity") + "gb"
+            selected_options = [
+                (query, label)
+                for query, label in selected_options
+                if _requested_iphone_model_keys(query)[0][1] == ("" if variant == "normal" else variant)
+                and _requested_capacity_keys(query) == (capacity,)
+            ]
+        return amount, selected_options, comparison
+    return None
+
 def _selected_price_from_installment_choice(text: str, offer: str) -> float | None:
     """Resolve a bare price only when it answers a recent unit-selection prompt."""
     normalized_offer = _normalize(offer)
