@@ -122,8 +122,20 @@ def _has_pickup_reference(normalized: str) -> bool:
     )
 
 
+def _is_same_day_pickup_request(text: str) -> bool:
+    return bool(
+        re.search(
+            r"(?:^|[.!?]\s*|(?<!nao )(?<!n )\b(?:tem\s+como|da\s+(?:pra|para)|posso|consigo)\s+)"
+            r"(?:ir\s+)?(?:pegar|buscar|retirar)\s+(?:ainda\s+)?(?:hoje|hj)\b",
+            _normalize(text),
+        )
+    )
+
+
 def _is_pickup_schedule_request(text: str) -> bool:
     normalized = _normalize(text)
+    if _is_same_day_pickup_request(text):
+        return True
     if not normalized or _has_sealed_reference(normalized):
         return False
     has_pickup = bool(
@@ -458,6 +470,21 @@ def _pickup_schedule_reply(faq: FAQStore, text: str) -> str:
         "Atendemos de segunda a sexta, das 09:00 às 18:00. "
         "Aos sábados, domingos e feriados, a loja fica fechada."
     )
+
+    if _is_same_day_pickup_request(text) and day_key is None:
+        current = _store_now()
+        if not _is_business_weekday(current) or current.hour >= 18:
+            return f"Hoje não dá para retirar, pois o escritório está fechado. {hours} {pickup}"
+        time_reference = _extract_time_reference(text)
+        if time_reference is not None and not 9 * 60 <= time_reference[0] < 18 * 60:
+            return (
+                f"Hoje, às {time_reference[1]}, fica fora do expediente. {hours} "
+                "Um atendente pode confirmar outro horário para a retirada."
+            )
+        return (
+            "A retirada hoje pode ser combinada entre 09:00 e 18:00, "
+            "mediante confirmação de um atendente. Qual horário funciona para você?"
+        )
 
     if day_key in {"sabado", "domingo"}:
         detail = f"{day_preposition} {day_label}, a loja fica fechada para atendimento e retirada."

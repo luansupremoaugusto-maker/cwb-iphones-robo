@@ -318,6 +318,42 @@ async def test_pickup_day_and_time_question_after_product_history_uses_store_hou
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
+    ("day", "hour", "question", "expected"),
+    [
+        (29, 14, "tem como pegar hj?", "Hoje não dá para retirar"),
+        (
+            29,
+            14,
+            "minha mae vai entra em contato\ncom vcs\npara pegar esse 12\ntem como pegar hj?",
+            "Hoje não dá para retirar",
+        ),
+        (30, 14, "Dá para retirar hoje?", "mediante confirmação de um atendente"),
+        (30, 18, "Consigo buscar hoje?", "Hoje não dá para retirar"),
+    ],
+)
+async def test_same_day_pickup_after_installment_quote(
+    tmp_path, monkeypatch, day, hour, question, expected
+):
+    now = datetime(2026, 11, day, hour, tzinfo=ZoneInfo("America/Sao_Paulo"))
+    monkeypatch.setattr(agent_module, "_store_now", lambda: now)
+    history = [
+        {"role": "user", "content": "vcs tem o 12 branco"},
+        {"role": "assistant", "content": "Temos o iPhone 12 branco 128 GB por R$ 1.300."},
+        {"role": "user", "content": "no credito ficaria quanto"},
+        {"role": "assistant", "content": "Para o iPhone 12 branco, 12x de R$ 126,04."},
+    ]
+
+    decision = await build_agent(tmp_path).respond(question, history=history)
+
+    assert expected in decision.reply
+    assert "09:00" in decision.reply
+    assert "18:00" in decision.reply
+    assert not decision.product_references
+    assert "R$" not in decision.reply
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
     ("text", "expected"),
     [
         ("Pra retirar sábado depois das 17:30 tem como?", "No sábado, a loja fica fechada"),
