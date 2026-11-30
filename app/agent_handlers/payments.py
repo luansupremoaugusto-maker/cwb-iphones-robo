@@ -172,6 +172,8 @@ async def _try_installment_rate_question(
     self,
     text: str,
     history: list[dict[str, str]] | None = None,
+    *,
+    image_description: str | None = None,
 ) -> AgentDecision | None:
     normalized = _normalize(text)
     if re.search(
@@ -188,6 +190,10 @@ async def _try_installment_rate_question(
         )
     if not _is_installment_rate_question(text):
         return None
+    if _is_specific_installment_request(text) and not _is_no_interest_installment_question(text):
+        specific = await self._try_specific_installment(text, history)
+        if specific is not None:
+            return specific
     if (
         _is_installment_fee_inclusion_question(text)
         and _has_recent_card_installment_simulation(history)
@@ -237,6 +243,13 @@ async def _try_installment_rate_question(
                     reply=format_installment_table(result),
                     confidence="high",
                 )
+    if image_description and _has_installment_product_context(image_description):
+        reply = format_installment_rates(ask_for_model=False)
+        if not _is_no_interest_installment_question(text):
+            count = _requested_installments(image_description)
+            term = f" em {count}x" if count is not None else ""
+            reply += f"\nPosso simular o aparelho da imagem{term} com o preço atual."
+        return AgentDecision(reply=reply, confidence="high")
     return AgentDecision(
         reply=format_installment_rates(
             ask_for_model=not _is_no_interest_installment_question(text)
@@ -842,10 +855,20 @@ async def _try_specific_installment(
     except Exception:
         return None
     if result.get("encontrado"):
+        reply = format_installment_table(
+            result, installments=only_count, max_installments=max_installments
+        )
+        if (
+            only_count is not None
+            and (max_installments is None or only_count <= max_installments)
+            and _is_installment_rate_question(text)
+        ):
+            row = next((row for row in result.get("parcelas", []) if row["vezes"] == only_count), None)
+            if row is not None:
+                interest = row["valor_total_brl"] - result["preco_avista_brl"]
+                reply += f"\nAcréscimo da máquina: {format_brl(interest)}."
         return AgentDecision(
-            reply=format_installment_table(
-                result, installments=only_count, max_installments=max_installments
-            ),
+            reply=reply,
             confidence="high",
         )
     if result.get("ambiguo"):

@@ -199,6 +199,74 @@ async def test_processor_records_media_failure_in_the_conversation_trace():
 
 
 @pytest.mark.asyncio
+async def test_processor_answers_interest_and_availability_for_ad_in_same_batch():
+    settings = Settings(
+        database_url="sqlite:///:memory:",
+        openai_api_key=None,
+        mercado_phone_api_key=None,
+        outbound_mode="disabled",
+    )
+    runtime = build_runtime(settings, offline=True)
+    customer = "5511888888888"
+    runtime.cache.items = [
+        InventoryItem(
+            external_id="14-pro-512",
+            name="iPhone 14 Pro",
+            capacity="512 GB",
+            color="Preto Espacial",
+            condition="Seminovo",
+            availability="Disponível para venda",
+            quantity=1,
+            price_brl=3320,
+            source="mercado_phone",
+            search_text="iphone 14 pro 512 gb preto espacial seminovo",
+        )
+    ]
+    runtime.cache.last_refresh = time.time()
+
+    class Media:
+        async def describe_image(self, _content, _mime_type=None, _caption=""):
+            return (
+                "Anúncio: iPhone 14 Pro 1 TB preto espacial, bateria 100%, "
+                "R$ 3.400,00 à vista ou 18x de R$ 233,77."
+            )
+
+    async def download_media(_url):
+        return b"image", "image/jpeg"
+
+    runtime.processor.media = Media()
+    runtime.processor.zapi.download_media = download_media
+    try:
+        await runtime.processor.process_batch(
+            [
+                {
+                    "messageId": "offer",
+                    "phone": customer,
+                    "image": {
+                        "imageUrl": "https://incoming.example/ad.jpg",
+                        "caption": "Gostaria de mais informações sobre o financiamento. Teria juros?",
+                    },
+                },
+                {
+                    "messageId": "stock",
+                    "phone": customer,
+                    "text": {"message": "E gostaria de saber se esse está disponível"},
+                },
+            ]
+        )
+        history = runtime.repository.recent_messages(customer, limit=10)
+        replies = [item["content"] for item in history if item["role"] == "assistant"]
+        assert len(replies) == 1
+        assert "juros da máquina" in replies[0]
+        assert "1TB" in replies[0].replace(" ", "")
+        assert "não localizei" in replies[0].lower()
+        assert "512 GB" not in replies[0]
+        assert "Qual modelo" not in replies[0]
+    finally:
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
 async def test_processor_persists_image_context_for_followup_photo_request():
     settings = Settings(
         database_url="sqlite:///:memory:",

@@ -312,6 +312,10 @@ async def _try_iphone_battery_options(
     text: str,
     history: list[dict[str, str]] | None,
 ) -> AgentDecision | None:
+    preference_decision = await _try_iphone_storage_battery_followup(self, text, history)
+    if preference_decision is not None:
+        return preference_decision
+
     request = text
     if (
         history
@@ -367,6 +371,97 @@ _BATTERY_ORIGINALITY_CLARIFICATION_REPLY = (
     "O cadastro não informa se a bateria é original ou se já foi trocada. "
     "Qual modelo e capacidade você quer consultar para eu verificar a saúde cadastrada?"
 )
+
+
+async def _try_iphone_storage_battery_followup(
+    self,
+    text: str,
+    history: list[dict[str, str]] | None,
+) -> AgentDecision | None:
+    battery_followup_pattern = (
+        r"(?:e\s+)?(?:caso|se)\s+algu(?:m|ma)\s+d(?:esses|essas)\s+"
+        r"(?:estivesse|esteja|tenha|estiver)\s+(?:com\s+)?(\d{1,3})\s*%[?.!\s]*"
+    )
+
+    def battery_preference(message: str) -> re.Match[str] | None:
+        lines = message.strip().splitlines()
+        return re.fullmatch(battery_followup_pattern, _normalize(lines[-1])) if lines else None
+
+    normalized = _normalize(text)
+    other_models = re.fullmatch(
+        r"(?:(?:tambem\s+)?pod(?:e|em)\s+ser\s+|(?:tem|quais)\s+)?"
+        r"outr(?:o|os)\s+modelos?(?:\s*,?\s+alem\s+d[eo]\s+(\d{1,2}))?[?.!\s]*",
+        normalized,
+    )
+    battery_followup = battery_preference(text)
+    if not (other_models or battery_followup):
+        return None
+
+    model = None
+    capacity = None
+    battery_health = float(battery_followup[1]) if battery_followup else None
+    user_messages = [
+        entry.get("content", "") for entry in history or [] if entry.get("role") == "user"
+    ]
+    for message in reversed(user_messages[-6:]):
+        models = _requested_iphone_model_keys(message)
+        capacities = _requested_capacity_keys(message)
+        if capacity is None and len(capacities) == 1:
+            capacity = capacities[0]
+        if battery_health is None:
+            percent = battery_preference(message)
+            battery_health = float(percent[1]) if percent else _requested_battery_health(message)
+        if models:
+            if len(models) == 1:
+                model = models[0]
+            break
+
+    if model is None or capacity is None or battery_health is None or battery_health > 100:
+        return None
+    number, variant = model
+    model_label = " ".join(part for part in ("iPhone", str(number).upper(), variant.title()) if part)
+    search_target = f"iPhone {capacity}" if other_models else model_label
+    try:
+        candidates = await self.cache.search(f"{search_target} bateria {battery_health:g}%", limit=300)
+    except Exception:
+        return None
+    options = [
+        item
+        for item in candidates
+        if getattr(item, "source", None) == "mercado_phone"
+        and _is_available_item(item)
+        and not _is_sealed_item(item)
+        and _catalog_family(getattr(item, "name", "")) == "iphone"
+        and getattr(item, "battery_health", None) == battery_health
+    ]
+    if other_models:
+        excluded_generation = int(other_models[1]) if other_models[1] else None
+        options = [
+            item
+            for item in options
+            if (candidate_model := _model_key(item.name)) is not None
+            and candidate_model != model
+            and candidate_model[0] != excluded_generation
+            and _capacity_key(item.capacity) == capacity
+        ]
+    else:
+        options = [item for item in options if _model_key(item.name) == model]
+    battery_label = _format_battery(battery_health)
+    if not options:
+        reply = (
+            f"Não encontrei outro iPhone de {capacity.upper()} com bateria em {battery_label} "
+            "no estoque. Você prefere manter a capacidade ou a saúde da bateria?"
+            if other_models
+            else f"Nenhuma unidade disponível do {model_label} está com bateria em {battery_label}. "
+            "Posso verificar outros modelos?"
+        )
+        return AgentDecision(reply=reply, confidence="high")
+
+    return AgentDecision(
+        reply=_format_product_availability(options),
+        product_references=[str(item.external_id) for item in options],
+        confidence="high",
+    )
 
 
 async def _try_battery_detail(
@@ -1715,6 +1810,24 @@ async def _try_product_availability(
                     f"Não encontrei aparelhos com preço confirmado que caibam em "
                     f"{installment_count}x de até {format_brl(monthly_limit)}{entry_text}. "
                     "Posso procurar opções com uma entrada ou com uma parcela mensal maior?"
+                ),
+                confidence="medium",
+            )
+        if (
+            len(requested_models) == 1
+            and len(requested_capacities) == 1
+            and not has_explicit_sealed_condition
+            and requested_budget is None
+        ):
+            number, variant = requested_models[0]
+            model_label = " ".join(
+                part for part in ("iPhone", str(number).upper(), variant.title()) if part
+            )
+            capacity_label = requested_capacities[0].upper()
+            return AgentDecision(
+                reply=(
+                    f"No momento, não localizei o {model_label} de {capacity_label} "
+                    "disponível no estoque. Posso verificar outro modelo ou capacidade?"
                 ),
                 confidence="medium",
             )
