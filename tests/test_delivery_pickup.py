@@ -75,12 +75,11 @@ async def test_model_availability_and_delivery_to_colombo(tmp_path, in_stock, se
     )
 
     assert "Colombo" in decision.reply
+    assert "iPhone 15 Pro Max" in decision.reply
     assert "bairro ou CEP" in decision.reply
     assert "iPhone 13 Pro Max" not in decision.reply
     assert ("iphone-15-pro-max-256" in decision.product_references) == in_stock
-    if in_stock:
-        assert "iPhone 15 Pro Max" in decision.reply
-    else:
+    if not in_stock:
         assert "não localizei" in decision.reply.lower()
 
 

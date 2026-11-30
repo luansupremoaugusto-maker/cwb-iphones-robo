@@ -807,6 +807,7 @@ async def _try_product_availability(
     image_description: str | None = None,
     allow_buyer_interest_with_image: bool = False,
     report_unavailable_models: bool = False,
+    offer_other_models: bool = True,
 ) -> AgentDecision | None:
     battery_unit_selection_query = _catalog_battery_unit_selection_query(
         text,
@@ -1672,6 +1673,19 @@ async def _try_product_availability(
                     "Posso verificar outra cor ou tamanho?"
                 )
             return AgentDecision(reply=reply, confidence="medium")
+        if not offer_other_models and requested_models:
+            models = ", ".join(
+                f"iPhone {number}e" if variant == "e"
+                else f"iPhone {number} {variant.title()}".strip()
+                for number, variant in requested_models
+            )
+            return AgentDecision(
+                reply=(
+                    f"No momento, não localizei disponibilidade para {models}. "
+                    "Quer que eu consulte outras opções?"
+                ),
+                confidence="medium",
+            )
         if not pronta_entrega_only:
             alternative = await self._try_unavailable_lacrado_alternative(
                 catalog_filter_query,

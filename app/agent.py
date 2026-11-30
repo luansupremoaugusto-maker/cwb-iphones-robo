@@ -3677,6 +3677,7 @@ class AgentService:
                     history=history,
                     image_description=image_description,
                     report_unavailable_models=True,
+                    offer_other_models=False,
                 )
                 if catalog_decision is not None:
                     return protect_customer_decision(
@@ -4238,6 +4239,7 @@ class AgentService:
         image_description: str | None = None,
         allow_buyer_interest_with_image: bool = False,
         report_unavailable_models: bool = False,
+        offer_other_models: bool = True,
     ) -> AgentDecision | None:
         from app.agent_handlers.catalog import (
             _try_product_availability as _agent_handler,
@@ -4249,6 +4251,7 @@ class AgentService:
             image_description=image_description,
             allow_buyer_interest_with_image=allow_buyer_interest_with_image,
             report_unavailable_models=report_unavailable_models,
+            offer_other_models=offer_other_models,
         )
 
     def _try_current_day_information(self, text: str) -> AgentDecision | None:
