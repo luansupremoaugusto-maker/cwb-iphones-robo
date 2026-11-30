@@ -55,6 +55,12 @@ _REVERSED_IPHONE_MODEL_PATTERN = re.compile(
     flags=re.IGNORECASE,
 )
 
+def _canonicalize_reversed_iphone_models(text: str) -> str:
+    return _REVERSED_IPHONE_MODEL_PATTERN.sub(
+        lambda match: f"iphone {match['number']} {match['variant']}",
+        text,
+    )
+
 _SHARED_MODEL_VARIANT_PATTERN = re.compile(
     r"(?<!\w)(?P<numbers>1[0-9](?:\s+1[0-9]|\s*(?:[,/;]|\b(?:e|ou|or)\b)\s*1[0-9])+)"
     r"\s+(?P<variant>pro\s+max|pro|max|plus|mini|air|"
@@ -323,6 +329,7 @@ def _requested_iphone_model_keys(value: Any) -> tuple[tuple[int | str, str], ...
         .replace("\n", " __linebreak__ ")
     )
     line_aware_normalized = _strip_installment_count_list(line_aware_normalized)
+    line_aware_normalized = _canonicalize_reversed_iphone_models(line_aware_normalized)
     if any(family != "iphone" for family in _catalog_families(normalized)):
         return ()
 
@@ -437,7 +444,7 @@ def _requested_iphone_model_keys(value: Any) -> tuple[tuple[int | str, str], ...
             r"(?:(?:(?:semi[\s-]*)?nov[oa]s?|usad[oa]s?|lacrad[oa]s?)[?!.,;:]*\s*)?"
             r"(?:\d{1,3}\s*%\s*)?"
             rf"(?:(?:{_CATALOG_COLOR_PATTERN})\s+(?=(?:e|ou|or)\b))?"
-            r"(?:(?:ou|o|e|or)(?:\s+(?:o|a|um|uma|do|da|dos|das|no|na))?\s*(?:iphone\s*)?|[/,;]|__linebreak__)\s*",
+            r"(?:(?:,\s*)?(?:ou|o|e|or)(?:\s+(?:o|a|um|uma|do|da|dos|das|no|na))?\s*(?:iphone\s*)?|[/,;]|__linebreak__)\s*",
             separator,
         ):
             continue

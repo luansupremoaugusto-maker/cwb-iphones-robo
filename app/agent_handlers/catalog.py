@@ -363,17 +363,52 @@ async def _try_iphone_battery_options(
     )
 
 
+_BATTERY_ORIGINALITY_CLARIFICATION_REPLY = (
+    "O cadastro não informa se a bateria é original ou se já foi trocada. "
+    "Qual modelo e capacidade você quer consultar para eu verificar a saúde cadastrada?"
+)
+
+
 async def _try_battery_detail(
     self,
     text: str,
     history: list[dict[str, str]] | None,
 ) -> AgentDecision | None:
-    if not _is_battery_detail_request(text) or _is_product_availability_request(
-        text,
-        history=history,
+    previous = (history or [{}])[-1]
+    if (
+        previous.get("role") == "assistant"
+        and previous.get("content") == _BATTERY_ORIGINALITY_CLARIFICATION_REPLY
+        and (selection := re.fullmatch(
+            r"(?:o\s+)?(?:iphone\s*)?"
+            r"(?P<model>\d{1,2}(?:\s*(?:e|pro\s+max|pro|plus|mini|air))?)"
+            r"\s+(?:de\s+)?(?P<capacity>(?:64|128|256|512)\s*(?:gb)?|[12]\s*tb)[.!?]*",
+            _normalize(text),
+        ))
     ):
-        return None
-    query = _battery_detail_context_query(text, history)
+        model = selection["model"]
+        capacity = selection["capacity"].strip()
+        if capacity.isdecimal():
+            capacity += " GB"
+        query = f"iPhone {model} {capacity}"
+    else:
+        if not _is_battery_detail_request(text) or _is_product_availability_request(
+            text,
+            history=history,
+        ):
+            return None
+        query = _battery_detail_context_query(text, history)
+        if query is None and re.fullmatch(
+            r"(?:e\s+)?(?:a\s+)?bateria\s+(?:e|esta)\s+original[.!?]*",
+            _normalize(text),
+        ):
+            context = _customer_product_request_context_query(text, history)
+            models = _requested_iphone_model_keys(context)
+            capacities = _requested_capacity_keys(context)
+            if len(models) == 1 and len(capacities) == 1:
+                number, variant = models[0]
+                query = f"iPhone {number} {variant} {capacities[0]}".strip()
+            elif models or _has_recent_catalog_product_context(history):
+                return AgentDecision(reply=_BATTERY_ORIGINALITY_CLARIFICATION_REPLY, confidence="high")
     if not query:
         return None
     try:
@@ -850,6 +885,7 @@ async def _try_product_availability(
     image_description: str | None = None,
     allow_buyer_interest_with_image: bool = False,
     report_unavailable_models: bool = False,
+    offer_other_models: bool = True,
 ) -> AgentDecision | None:
     battery_unit_selection_query = _catalog_battery_unit_selection_query(
         text,
@@ -1718,11 +1754,17 @@ async def _try_product_availability(
                     "Posso verificar outra cor ou tamanho?"
                 )
             return AgentDecision(reply=reply, confidence="medium")
-        if condition_selection_query:
+        if (not offer_other_models or condition_selection_query) and requested_models:
+            models = ", ".join(
+                f"iPhone {number}e" if variant == "e"
+                else f"iPhone {number} {variant.title()}".strip()
+                for number, variant in requested_models
+            )
+            condition_detail = " nessa condição" if condition_selection_query else ""
             return AgentDecision(
                 reply=(
-                    "Não encontrei os modelos que você pediu nessa condição no momento. "
-                    "Quer que eu confira outras opções?"
+                    f"No momento, não localizei disponibilidade para {models}{condition_detail}. "
+                    "Quer que eu consulte outras opções?"
                 ),
                 confidence="medium",
             )
