@@ -74,6 +74,78 @@ async def test_seminew_context_returns_90_days_and_accessories(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_warranty_and_charger_followups_after_card_quote(tmp_path):
+    agent = build_agent(tmp_path)
+    history = [
+        {"role": "user", "content": "iPhone 13 Pro 256GB"},
+        {"role": "user", "content": "Parcelado\nDe 10X"},
+        {
+            "role": "assistant",
+            "content": "Parcelamento do iPhone 13 Pro 256GB seminovo\nPreço à vista: R$ 2.550,00",
+        },
+    ]
+    warranty_text = "Garantia e acessórios"
+
+    warranty = await agent.respond(warranty_text, history=history)
+    charger = await agent.respond(
+        "Vem com acessórios, carregadoe?",
+        history=[
+            *history,
+            {"role": "user", "content": warranty_text},
+            {"role": "assistant", "content": warranty.reply},
+        ],
+    )
+
+    assert "90 dias" in warranty.reply
+    assert "cabo e fonte novos" in warranty.reply
+    assert "1 ano" not in warranty.reply
+    assert "cabo e fonte novos" in charger.reply
+    assert "apenas o cabo original" not in charger.reply
+
+
+@pytest.mark.asyncio
+async def test_battery_originality_after_card_quote_uses_customer_selection(tmp_path):
+    agent = build_agent(tmp_path)
+    original = agent.cache.items[0]
+    agent.cache.items.append(original.model_copy(update={
+        "external_id": "13-pro-128",
+        "capacity": "128GB",
+        "price_brl": 2200.0,
+        "battery_health": 89,
+        "search_text": "iphone 13 pro 128gb celular seminovo prata",
+    }))
+    history = [
+        {"role": "user", "content": "Fiquei interessada no iPhone 13 Pro."},
+        {
+            "role": "assistant",
+            "content": "iPhone 13 Pro seminovo 128GB por R$ 2.200 ou 256GB por R$ 2.550.",
+        },
+        {"role": "user", "content": "Gostaria de saber o valor deles em 10 x no cartão"},
+        {"role": "assistant", "content": "Parcelamento do iPhone 13 Pro 256GB\n10x de R$ 291,10"},
+        {"role": "user", "content": "Se adiantar as parcelas os juros cai?"},
+        {"role": "assistant", "content": "A antecipação depende das regras do emissor do cartão."},
+    ]
+    battery_question = "A bateria é original?"
+
+    clarification = await agent.respond(battery_question, history=history)
+    selected = await agent.respond(
+        "Iphone 13pro 128gb",
+        history=[
+            *history,
+            {"role": "user", "content": battery_question},
+            {"role": "assistant", "content": clarification.reply},
+        ],
+    )
+
+    assert "não informa se a bateria é original" in clarification.reply
+    assert "Qual modelo e capacidade" in clarification.reply
+    assert not clarification.handoff
+    assert "89%" in selected.reply
+    assert "não informa se a bateria é original" in selected.reply
+    assert selected.product_references == ["13-pro-128"]
+
+
+@pytest.mark.asyncio
 async def test_generic_warranty_question_returns_both_approved_rules(tmp_path):
     agent = build_agent(tmp_path)
 

@@ -167,8 +167,8 @@ async def test_shared_pro_price_comparison_and_installment_followup(tmp_path, mo
     installment = await agent.respond("qual valor em 6x?", history=history)
     assert "iPhone 17 Pro 256 GB" in installment.reply
     assert "6x de R$ 1.469,24" in installment.reply
-    assert "1x de" in installment.reply
-    assert "18x de" in installment.reply
+    assert "1x de" not in installment.reply
+    assert "18x de" not in installment.reply
     assert "iPhone 18 Pro" not in installment.reply
 
 
@@ -7803,8 +7803,8 @@ async def test_combined_availability_pix_and_installment_answers_every_question(
     assert "no pix" in reply
     assert "R$ 7.300,00" in decision.reply
     assert "10x de" in decision.reply
-    assert "1x de" in decision.reply
-    assert "18x de" in decision.reply
+    assert "1x de" not in decision.reply
+    assert "18x de" not in decision.reply
 
 
 @pytest.mark.asyncio
