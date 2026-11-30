@@ -79,6 +79,64 @@ class SealedCatalog:
         return next((item for item in self.items if item.external_id == product_id), None)
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("in_stock", [True, False])
+async def test_seminovo_confirmation_after_mixed_17_and_18_pro_quotes(tmp_path, in_stock):
+    agent = build_agent(tmp_path)
+    pro = _sealed_item("sealed-pro", "iPhone 17 Pro", "256 GB", 8000)
+    agent.cache.sealed_cache.items = [pro]
+    used = InventoryItem(
+        external_id="used-pro",
+        name="iPhone 17 Pro",
+        category="Celular",
+        capacity="256GB",
+        color="LARANJA CÓSMICO",
+        condition="SEMINOVO",
+        availability="Disponivel para venda",
+        quantity=1,
+        source="mercado_phone",
+        price_brl=7100,
+        search_text="iphone 17 pro 256gb laranja cosmico celular seminovo",
+    )
+    agent.cache.items = [used]
+    history = [
+        {"role": "user", "content": "quais as opções de iphone 17 e 18\npro e pro max"},
+        {
+            "role": "assistant",
+            "content": (
+                "Estas são as opções:\n"
+                "📱 iPhone 17 Pro\n"
+                "• Seminovo, 256 GB, laranja-cósmico — R$ 7.100 (disponível no estoque)\n"
+                "• Novo lacrado, 256 GB — R$ 8.000, por encomenda\n"
+                "📱 iPhone 17 Pro Max\n• Novo lacrado, 256 GB — R$ 8.700, por encomenda\n"
+                "📱 iPhone 18 Pro\n• Novo lacrado, 512 GB — R$ 10.200\n"
+                "📱 iPhone 18 Pro Max\n• Novo lacrado, 512 GB — R$ 11.200\n"
+                "Cores: 17 Pro e Pro Max em laranja-cósmico, azul-intenso ou prateado."
+            ),
+        },
+    ]
+
+    initial = await agent.respond(history[0]["content"])
+    assert "R$ 7.100,00" in initial.reply
+    assert "R$ 8.000,00" in initial.reply
+    assert "R$ 10.200" not in initial.reply
+    assert used.external_id in initial.product_references
+
+    if not in_stock:
+        agent.cache.items = [used.model_copy(update={"quantity": 0})]
+    for offer in (history[1]["content"], initial.reply):
+        history[1]["content"] = offer
+        decision = await agent.respond("seminovo pode ser", history=history)
+        assert "R$ 8.000,00" not in decision.reply
+        if in_stock:
+            assert "iPhone 17 Pro" in decision.reply
+            assert "R$ 7.100,00" in decision.reply
+            assert decision.product_references == [used.external_id], (offer, decision.reply)
+        else:
+            assert "nessa condição" in decision.reply, (offer, decision.reply)
+            assert decision.product_references == []
+
+
 @pytest.mark.parametrize("sealed_quantity", [None, 0, 1])
 async def test_batched_greeting_and_17_pro_sealed_quote(tmp_path, monkeypatch, sealed_quantity):
     agent = build_agent(tmp_path)
