@@ -62,8 +62,8 @@ async def test_reversed_model_comparison_and_plural_installment_followup(tmp_pat
         ],
     )
     assert payment.reply.count("10x de R$") == 4
-    assert "1x de R$" not in payment.reply
-    assert "18x de R$" not in payment.reply
+    assert payment.reply.count("\n1x de R$") == 4
+    assert payment.reply.count("18x de R$") == 4
     assert "iPhone 14 Pro" not in payment.reply
     assert "R$ 1.900,00" in payment.reply
     assert "R$ 2.250,00" in payment.reply
@@ -84,5 +84,5 @@ async def test_reversed_model_comparison_and_plural_installment_followup(tmp_pat
         ],
     )
     assert "10x de R$ 256,85" in selected_payment.reply
-    assert "18x de R$" not in selected_payment.reply
+    assert "18x de R$" in selected_payment.reply
     assert "512GB" not in selected_payment.reply

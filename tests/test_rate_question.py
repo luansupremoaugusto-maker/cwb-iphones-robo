@@ -178,7 +178,7 @@ async def test_rate_question_after_multi_unit_offer_simulates_selected_color(tmp
     assert "iPhone 13, seminovo, azul" in decision.reply
     assert "Preço à vista: R$ 1.660,00" in decision.reply
     assert "18x de" in decision.reply
-    assert "tem juros da máquina" in reply
+    assert "juros da máquina" not in reply
     assert "r$ 1.810,00" not in reply
     assert "r$ 1.760,00" not in reply
     assert "qual modelo e capacidade" not in reply

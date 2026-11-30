@@ -347,3 +347,65 @@ async def test_processor_persists_image_context_for_followup_photo_request():
         assert "14 PLUS" not in outbound_texts[-1]
     finally:
         await runtime.aclose()
+
+@pytest.mark.parametrize("batched", [True, False])
+@pytest.mark.asyncio
+async def test_installment_uses_the_quoted_iphone_and_lists_all_card_options(batched):
+    settings = Settings(database_url="sqlite:///:memory:", outbound_mode="disabled")
+    runtime = build_runtime(settings, offline=True)
+    customer = "5511888888888"
+    runtime.cache.items = [
+        InventoryItem(
+            external_id=message_id,
+            name=name,
+            category="Celular",
+            capacity=capacity,
+            condition="Seminovo",
+            color=color,
+            battery_health=battery,
+            availability="Disponível para venda",
+            quantity=1,
+            price_brl=price,
+            search_text=f"{name} {capacity} {color} seminovo",
+        )
+        for message_id, name, capacity, color, battery, price in (
+            ("offer-pro", "iPhone 15 Pro", "128 GB", "Titânio Natural", 100, 3870),
+            ("offer-max", "iPhone 15 Pro Max", "256 GB", "Titânio Preto", 88, 4350),
+        )
+    ]
+    runtime.cache.last_refresh = time.time()
+    runtime.repository.add_message(
+        customer, "outbound", "text",
+        "Sim! Temos disponível o iPhone 15 Pro seminovo, 128 GB, titânio natural, "
+        "com saúde da bateria em 100%. Está por R$ 3.870 😊",
+        provider_message_id="offer-pro",
+    )
+    runtime.repository.add_message(
+        customer, "outbound", "text",
+        "O iPhone 15 Pro Max seminovo de 256 GB, titânio preto, está disponível "
+        "com bateria em 88%, por R$ 4.350.",
+        provider_message_id="offer-max",
+    )
+    try:
+        fee = {
+            "messageId": "fee",
+            "phone": customer,
+            "referenceMessageId": "offer-pro",
+            "text": {"message": "quanto de taxa na maquininha?"},
+        }
+        term = {"messageId": "term", "phone": customer, "text": {"message": "em 12x"}}
+        if batched:
+            await runtime.processor.process_batch([fee, term])
+        else:
+            await runtime.processor.process_batch([fee])
+            await runtime.processor.process_batch([term])
+        reply = runtime.repository.recent_messages(customer)[-1]["content"]
+        assert "Parcelamento do iPhone 15 Pro 128 GB" in reply
+        assert "R$ 3.870,00" in reply
+        assert "Pro Max" not in reply
+        assert all(f"\n{count}x de R$" in reply for count in range(1, 19))
+        assert "12x de R$ 375,22 (total R$ 4.502,62)" in reply
+        assert "acréscimo" not in reply.lower()
+        assert "juros" not in reply.lower()
+    finally:
+        await runtime.aclose()

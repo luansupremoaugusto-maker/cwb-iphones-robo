@@ -127,7 +127,7 @@ async def test_installments_for_two_quoted_iphones_at_same_price(tmp_path):
     assert "iPhone 14 256GB" in first.reply
     assert "iPhone 14 Plus 128GB" in first.reply
     assert first.reply.count("10x de R$") == 1
-    assert "11x de R$" not in first.reply
+    assert "18x de R$" in first.reply
     assert "512GB" not in first.reply
     history.extend(
         [{"role": "user", "content": request}, {"role": "assistant", "content": first.reply}]
@@ -142,7 +142,7 @@ async def test_installments_for_two_quoted_iphones_at_same_price(tmp_path):
     assert "iPhone 14 Plus 128GB" in plus.reply
     assert "iPhone 14 256GB" not in plus.reply
     assert "10x de R$" in plus.reply
-    assert "11x de R$" not in plus.reply
+    assert "18x de R$" in plus.reply
 
 
 @pytest.mark.parametrize(
@@ -198,9 +198,9 @@ async def test_explicit_simulation_selects_quoted_iphone_and_requested_count(tmp
 
     assert "Preço à vista: R$ 3.550,00" in decision.reply
     assert "18x de R$ 244,09 (total R$ 4.393,56)" in decision.reply
-    assert "\n1x de" not in decision.reply
+    assert "\n1x de" in decision.reply
     if "juros" in request_text:
-        assert "R$ 843,56" in decision.reply
+        assert "R$ 843,56" not in decision.reply
 
 
 @pytest.mark.asyncio
@@ -1255,12 +1255,12 @@ async def test_installment_followup_uses_current_condition_not_previous_table(
 
 
 @pytest.mark.parametrize(
-    ("message", "includes_smaller_counts"),
-    [("Quanto fica em 10x?", False), ("Consegue simular em até 10x?", True)],
+    "message",
+    ["Quanto fica em 10x?", "Consegue simular em até 10x?"],
 )
 @pytest.mark.asyncio
 async def test_installment_followup_after_ready_stock_question_uses_offered_macbook_neo(
-    tmp_path, message, includes_smaller_counts,
+    tmp_path, message,
 ):
     cache, settings = build_cache(tmp_path)
     cache.items = []
@@ -1317,8 +1317,8 @@ async def test_installment_followup_after_ready_stock_question_uses_offered_macb
     assert "Parcelamento do MacBook Neo 2026 13 256 GB" in decision.reply
     assert "Preço à vista: R$ 4.800,00" in decision.reply
     assert "10x de R$" in decision.reply
-    assert ("1x de R$" in decision.reply) == includes_smaller_counts
-    assert "11x de R$" not in decision.reply
+    assert "1x de R$" in decision.reply
+    assert "18x de R$" in decision.reply
 
 
 @pytest.mark.parametrize(

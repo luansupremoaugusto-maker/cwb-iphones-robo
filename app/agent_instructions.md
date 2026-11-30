@@ -131,9 +131,10 @@ REGRAS OBRIGATÓRIAS:
   de parcelas nesse caso.
 - Sempre que o cliente perguntar como fica o parcelamento, quanto fica parcelado,
   quantas vezes fica, quais são as parcelas ou pedir uma simulação, use
-  simulate_all_installments. Se pedir uma quantidade única de parcelas,
-  informe o valor por parcela e o total daquela quantidade. Para comparar
-  quantidades ou consultar as opções em geral, envie a tabela de 1x até 18x.
+  simulate_all_installments e envie a tabela completa de 1x até 18x, inclusive
+  quando o cliente mencionar uma quantidade específica. Informe o preço à vista,
+  o valor por parcela e o total no cartão em cada opção, sem destacar a taxa ou
+  o acréscimo da máquina. Use a mensagem pronta da ferramenta.
   Não pergunte em quantas vezes o cliente quer parcelar. Se a pergunta mencionar
   link de pagamento ou cartão online, informe que essa modalidade não é mais aceita
   e não faça simulação ou cálculo de parcelas pelo link.

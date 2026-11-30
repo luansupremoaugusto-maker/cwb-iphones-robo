@@ -1639,6 +1639,7 @@ class Repository:
         limit: int = 20,
         *,
         newer_than: datetime | None = None,
+        outbound_provider_id: str | None = None,
     ) -> list[dict[str, str]]:
         with Session(self.engine) as session:
             conversation = self._find_conversation(session, phone)
@@ -1650,9 +1651,14 @@ class Repository:
             ).all()
             if int(conversation.id) not in conversation_ids:
                 conversation_ids.append(int(conversation.id))
+            query = select(MessageRecord).where(MessageRecord.conversation_id.in_(conversation_ids))
+            if outbound_provider_id is not None:
+                query = query.where(
+                    MessageRecord.direction == "outbound",
+                    MessageRecord.provider_message_id == outbound_provider_id,
+                )
             records = session.scalars(
-                select(MessageRecord)
-                .where(MessageRecord.conversation_id.in_(conversation_ids))
+                query
                 .order_by(MessageRecord.created_at.desc(), MessageRecord.id.desc())
                 .limit(limit)
             ).all()
