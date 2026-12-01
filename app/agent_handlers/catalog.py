@@ -2270,6 +2270,14 @@ async def _try_product_availability(
         installment_quotes=installment_quotes,
         entry_amount=entry_amount,
     )
+    if requested_conditions == {"lacrado", "seminovo"} and len(requested_models) == 1:
+        found_conditions = {
+            "lacrado" if _is_sealed_item(item) else "seminovo" for item in selected
+        }
+        if found_conditions == {"lacrado"}:
+            reply += "\n\nNo momento, não localizei uma unidade seminova desse modelo."
+        elif found_conditions == {"seminovo"}:
+            reply += "\n\nNo momento, não localizei uma opção nova lacrada desse modelo."
     if apple_watch_price_near_match:
         reply += "\nEra essa opção que você viu?"
     if higher_battery_option_request and selected:

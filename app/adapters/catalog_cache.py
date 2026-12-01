@@ -116,8 +116,12 @@ _PRICE_THOUSANDS_SUFFIX_RE = re.compile(r"^[.,]\d{3}(?:[.,]\d{2})?\b")
 
 
 def _is_price_fragment(text: str, match: re.Match[str]) -> bool:
-    """Keep a formatted price such as 7.040 from becoming a model number."""
-    return bool(_PRICE_THOUSANDS_SUFFIX_RE.match(text[match.end() :]))
+    """Keep amounts such as 7.040 or 3 mil from becoming model numbers."""
+    suffix = text[match.end() :]
+    return bool(
+        _PRICE_THOUSANDS_SUFFIX_RE.match(suffix)
+        or re.match(r"\s+(?:mil|reais?)\b", suffix)
+    )
 
 
 def _is_battery_health_number(value: str, match: re.Match[str]) -> bool:

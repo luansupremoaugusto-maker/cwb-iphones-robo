@@ -663,7 +663,7 @@ def _extract_entry_amount(text: str) -> float | None:
         # entry, e.g. "pagando 2mil à vista e parcelando o restante".
         patterns = (
             rf"\b(?:r\$\s*)?({amount})\s*(?:a|à)\s+vista\b",
-            rf"\b(?:r\$\s*)?({amount})\s+(?:em|no)\s+dinheiro\b",
+            rf"\b(?:r\$\s*)?({amount})\s+(?:em|no|via)\s+(?:dinheiro|pix)\b",
         )
     elif re.search(r"\b(?:parcel\w*|financi\w*)\b", normalized):
         # "Dando mil reais à vista e parcelando R$ 920 em 8x" describes a

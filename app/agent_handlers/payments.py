@@ -243,6 +243,10 @@ async def _try_installment_rate_question(
     return AgentDecision(
         reply=format_installment_rates(
             ask_for_model=not _is_no_interest_installment_question(text)
+            and not (
+                _recent_installment_entry_amount(history) is not None
+                and _has_recent_catalog_sale_context(history)
+            )
         ),
         confidence="high",
     )
@@ -413,6 +417,25 @@ def _try_boleto_installment(self, text: str) -> AgentDecision | None:
     )
 
 def _try_payment_methods(self, text: str) -> AgentDecision | None:
+    normalized = _normalize(text)
+    if (
+        not _is_payment_link_request(text)
+        and not _is_boleto_payment_request(text)
+        and re.search(
+            r"\b(?:pix|dinheiro|debito)\b.*"
+            r"(?:\b(?:restante|resto|saldo)\b.*\bparcel\w*\b|"
+            r"\bparcel\w*\b.*\b(?:restante|resto|saldo)\b)",
+            normalized,
+            flags=re.DOTALL,
+        )
+    ):
+        return AgentDecision(
+            reply=(
+                "Sim. Você pode pagar uma parte à vista no PIX, em dinheiro ou no débito "
+                "e parcelar o saldo no cartão de crédito em até 18x na máquina física."
+            ),
+            confidence="high",
+        )
     if not _is_payment_methods_question(text):
         return None
 
@@ -420,7 +443,6 @@ def _try_payment_methods(self, text: str) -> AgentDecision | None:
         reply = PAYMENT_ONLY_CREDIT_REPLY
     else:
         reply = self.faq.get("pagamento") or PAYMENT_METHODS_REPLY
-    normalized = _normalize(text)
     if re.search(
         r"\b(?:dois|duas|2)\s+cartoes?(?:\s+de\s+credito)?\b",
         normalized,
