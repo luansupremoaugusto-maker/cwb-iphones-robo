@@ -70,6 +70,66 @@ class FakeSealedCache:
 
 
 @pytest.mark.asyncio
+async def test_pix_entry_followups_keep_the_quoted_sealed_iphone(tmp_path):
+    settings = Settings(google_sheets_enabled=True, mercado_cache_ttl_seconds=60)
+    sealed = FakeSealedCache()
+    sealed.items = [
+        product().model_copy(
+            update={
+                "name": "iPhone 17 Pro Max",
+                "color": "Laranja-cósmico | Azul-intenso | Prateado",
+                "price_brl": 7900.0,
+                "search_text": "iphone 17 pro max 256 gb novo lacrado prateado",
+            }
+        )
+    ]
+    cache = StoreCatalogCache(
+        FakeMercadoClient(),
+        settings,
+        cache_path=tmp_path / "inventory.json",
+        sealed_cache=sealed,
+    )
+    cache.last_refresh = time.time()
+    agent = AgentService(cache, FAQStore(settings.faq_file), settings, offline=True)
+    history = []
+
+    async def send(message):
+        decision = await agent.respond(message, history=history)
+        history.extend(
+            [
+                {"role": "user", "content": message},
+                {"role": "assistant", "content": decision.reply},
+            ]
+        )
+        assert not decision.handoff
+        return decision.reply
+
+    quote = await send("Quais o valores do iPhone 17 pro max novo e seminovo")
+    assert "R$ 7.900,00" in quote
+    assert "não localizei uma unidade seminova" in quote
+
+    first_simulation = await send(
+        "Consegue simular se eu der 3mil no pix quanto ficaria o resto parcelado?"
+    )
+    assert "Entrada à vista: R$ 3.000,00" in first_simulation
+    assert "Saldo restante para parcelar: R$ 4.900,00" in first_simulation
+
+    fees = await send("E no crédito tem taxas?")
+    assert "taxa" in fees
+    assert "Qual modelo" not in fees
+
+    simulation = await send("Prateado\n3mil no pix e o restante parcelado em 12x")
+    assert "Saldo restante para parcelar: R$ 4.900,00" in simulation
+    assert "12x de R$ 475,08" in simulation
+
+    policy = await send(
+        "Mas não pode dar um tanto de dinheiro no pix e o restante parcelar no cartão de crédito?"
+    )
+    assert "pagar uma parte à vista no PIX" in policy
+    assert "parcelar o saldo no cartão de crédito" in policy
+
+
+@pytest.mark.asyncio
 async def test_agent_returns_remaining_balance_simulation(tmp_path):
     settings = Settings(
         google_sheets_enabled=True,
