@@ -77,6 +77,14 @@ from app.agent_rules.payments import (
 )
 
 
+def _format_requested_installment_table(result: dict[str, Any], text: str) -> str:
+    counts = tuple(dict.fromkeys(
+        int(count)
+        for count in re.findall(r"\b(1[0-8]|[1-9])\s*(?:x|vezes|parcelas?)\b", _normalize(text))
+    ))
+    return format_installment_table(result, selected_installments=counts if len(counts) > 1 else ())
+
+
 def _condition_unavailable_installment_decision(
     result: dict[str, Any],
 ) -> AgentDecision | None:
@@ -143,7 +151,9 @@ async def _try_quoted_iphone_installments(
         )
 
     if quoted_offer and len(options) == len(confirmed) == 1:
-        return AgentDecision(reply=format_installment_table(confirmed[0][1]), confidence="high")
+        return AgentDecision(
+            reply=_format_requested_installment_table(confirmed[0][1], text), confidence="high"
+        )
 
     labels = "\n".join(f"• {label}" for label, _ in confirmed)
     intro = f"Opções com preço confirmado de {format_brl(price)} à vista:\n{labels}"
@@ -154,7 +164,7 @@ async def _try_quoted_iphone_installments(
     if comparison and len(confirmed) > 1:
         return AgentDecision(reply=intro, confidence="high")
 
-    table = format_installment_table(confirmed[0][1])
+    table = _format_requested_installment_table(confirmed[0][1], text)
     _, _, details = table.partition("\n")
     return AgentDecision(reply=f"{intro}\n{details}", confidence="high")
 
@@ -856,7 +866,7 @@ async def _try_specific_installment(
         return None
     if result.get("encontrado"):
         return AgentDecision(
-            reply=format_installment_table(result),
+            reply=_format_requested_installment_table(result, text),
             confidence="high",
         )
     if result.get("ambiguo"):
