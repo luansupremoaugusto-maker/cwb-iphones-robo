@@ -73,7 +73,7 @@ async def test_installments_photos_screen_and_stock_keep_the_same_product(tmp_pa
     )
     stop = await turn("Tá bom, eu não quero mais fotos")
 
-    assert re.findall(r"(?m)^(\d+)x de ", installments.reply) == ["2", "3", "4"]
+    assert re.findall(r"(?m)^(\d+)x de ", installments.reply) == [str(count) for count in range(1, 19)]
     assert photos.image_urls == item.photo_urls
     assert not screen.image_urls and "6,1 polegadas" in screen.reply
     assert not complaint.image_urls and "envios repetidos" in complaint.reply
