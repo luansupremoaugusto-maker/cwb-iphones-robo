@@ -91,14 +91,14 @@ def _selected_catalog_row_context(
 
     lines = catalog_entries[0].splitlines()
     matches = [
-        line.strip()
-        for line in lines
+        (index, line.strip())
+        for index, line in enumerate(lines)
         if set(selected).intersection(_photo_price_selectors(line))
     ]
     if len(matches) != 1:
         return None
 
-    line_index = lines.index(matches[0])
+    line_index, matched_line = matches[0]
     heading = next(
         (line.strip() for line in reversed(lines[:line_index]) if _has_product_reference(_normalize(line))),
         "",
@@ -107,7 +107,7 @@ def _selected_catalog_row_context(
         part
         for part in (
             heading,
-            matches[0],
+            matched_line,
             "" if selected_from_current_turn else latest_user,
             text,
         )

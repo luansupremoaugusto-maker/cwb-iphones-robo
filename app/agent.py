@@ -2438,7 +2438,7 @@ def _is_photo_context_followup(
     if not _has_photo_request_in_history(history, current_text=text):
         return False
     normalized = _normalize(text)
-    if not normalized:
+    if not normalized or _is_screen_size_question(text):
         return False
     if _has_installment_model_prompt(history) and (
         re.search(r"\b(?:simul\w*|sublim\w*|calcul\w*|parcel\w*)\b", normalized)
@@ -2487,6 +2487,35 @@ def _is_photo_context_followup(
             )
         )
     return False
+
+
+def _recent_photographed_product(
+    history: list[dict[str, str]] | None,
+) -> str | None:
+    """Recover the variant from the last single-product photo reply."""
+    for entry in reversed((history or [])[-12:]):
+        content = _normalize(entry.get("content", ""))
+        if entry.get("role") == "assistant":
+            photo = re.fullmatch(r"claro! seguem as fotos do (.+)\.", content)
+            if photo and len(_requested_iphone_model_keys(photo[1])) == 1:
+                return photo[1]
+        elif _is_explicit_photo_request(content):
+            break
+    return None
+
+
+def _is_screen_size_question(text: str) -> bool:
+    normalized = _normalize(text)
+    return bool(
+        re.search(r"\btela\b", normalized)
+        and re.search(r"\b(?:polegadas?|tamanho da tela)\b", normalized)
+    )
+
+
+def _iphone_models_without_screen_size(text: str) -> tuple[tuple[int | str, str], ...]:
+    return _requested_iphone_model_keys(
+        re.sub(r"\b\d+(?:[.,]\d+)?\s*polegadas?\b", " ", _normalize(text))
+    )
 
 
 
@@ -2907,6 +2936,65 @@ class AgentService:
             history = history[:-1]
         if not image_description:
             normalized_text = _normalize(text)
+            if re.search(
+                r"\b(?:nao quero(?: receber)? mais|pare de (?:enviar|mandar)|"
+                r"nao (?:precisa|mande|envie)(?: (?:de|enviar|mandar))? mais) (?:fotos?|imagens?)\b",
+                normalized_text,
+            ):
+                return AgentDecision(reply="Tudo bem. Não vou enviar mais fotos.", confidence="high")
+
+            photographed_product = _recent_photographed_product(history)
+            if photographed_product and re.fullmatch(
+                r"(?:misericordia[,! ]+)?nao para mais[.!?]*", normalized_text
+            ):
+                return AgentDecision(
+                    reply="Desculpa pelos envios repetidos. Vou parar por aqui.",
+                    confidence="high",
+                )
+            if _is_screen_size_question(text) and not _is_explicit_photo_request(text):
+                product = photographed_product or _product_context_query(text, history)
+                models = _iphone_models_without_screen_size(text) or _iphone_models_without_screen_size(product)
+                if models == ((14, "pro"),):
+                    return AgentDecision(
+                        reply="O iPhone 14 Pro tem tela de 6,1 polegadas na diagonal.",
+                        confidence="high",
+                    )
+            if photographed_product and re.fullmatch(
+                r"(?:ainda )?(?:(?:esta|ta) )?disponivel[.!?]*", normalized_text
+            ):
+                models = _requested_iphone_model_keys(photographed_product)
+                latest_model = next(
+                    (models for entry in reversed(history or [])
+                     if entry.get("role") == "user"
+                     and (models := _iphone_models_without_screen_size(entry.get("content", "")))),
+                    (),
+                )
+                if not latest_model or latest_model == models:
+                    quote = await self._try_product_availability(
+                        f"Tem {photographed_product} disponível em estoque?",
+                        offer_other_models=False,
+                    )
+                    if quote is not None:
+                        return protect_customer_decision(quote)
+            if re.search(
+                r"\b(?:e esse|e essa|e o mesmo|e a mesma)\b[^.!?]*"
+                r"\b(?:pedi (?:a |as )?fotos?|ja me (?:mandou|enviou))\b",
+                normalized_text,
+            ) and not _is_photo_retry_request(text):
+                items = list(getattr(self.cache, "items", []) or [])
+                if photographed_product and all(
+                    selected and selected == sent
+                    for selected, sent in (
+                        (_requested_iphone_model_keys(text), _requested_iphone_model_keys(photographed_product)),
+                        (_requested_capacity_keys(text), _requested_capacity_keys(photographed_product)),
+                        (_requested_catalog_colors(text, items), _requested_catalog_colors(photographed_product, items)),
+                    )
+                ):
+                    return AgentDecision(reply="Sim, é o mesmo aparelho das fotos que enviei.", confidence="high")
+                return AgentDecision(
+                    reply="Você pode me indicar a foto a que está se referindo? Assim confirmo a unidade.",
+                    confidence="medium",
+                )
             salutation = standalone_greeting(text)
             if salutation:
                 return AgentDecision(

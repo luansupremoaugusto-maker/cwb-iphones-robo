@@ -563,7 +563,7 @@ async def _try_product_photos(
         urls = list(dict.fromkeys(getattr(selected, "photo_urls", []) or []))[:MAX_PRODUCT_PHOTOS]
         if urls:
             return AgentDecision(
-                reply=f"Claro! Seguem as fotos do {selected.name}{f' {selected.capacity}' if selected.capacity else ''}.",
+                reply=f"Claro! Seguem as fotos do {photo_item_label(selected)}.",
                 image_urls=urls,
                 product_references=[selected.external_id],
                 confidence="high",
