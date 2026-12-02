@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import time
 
+import httpx
 import pytest
 
 from app.admin import public_catalog_payload
 from app.adapters.catalog_cache import StoreCatalogCache
-from app.adapters.mercado_phone import normalize_inventory_item
+from app.adapters.mercado_phone import MercadoPhoneClient, normalize_inventory_item
 from app.agent import AgentService, _extract_catalog_product_id
 from app.config import Settings
 from app.faq import FAQStore
@@ -681,6 +682,55 @@ async def test_catalog_link_message_returns_only_the_referenced_stock_item(tmp_p
     assert "TIT\u00c2NIO NATURAL \u2014 256GB \u2014 SEMINOVO" in decision.reply
     assert "Lista completa" not in decision.reply
     assert "IPHONE 12" not in decision.reply
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("returned_id, quantity", [(12725456, 1), (12725456, 0), (99999999, 1)])
+async def test_catalog_link_looks_up_exact_stock_code_without_refresh(
+    tmp_path, returned_id, quantity
+):
+    settings = Settings(mercado_phone_api_key="test-key")
+    requests = []
+
+    def handle(request):
+        requests.append(request)
+        if request.url.params.get("codigoProduto") != "12725456":
+            return httpx.Response(500)
+        return httpx.Response(200, json={"items": [{
+            "id": returned_id,
+            "aparelhoDescricao": "IPHONE 14 PRO",
+            "descricao": "IPHONE 14 PRO - PRATEADO - 256gb - Estado: SEMINOVO",
+            "tipoProdutoDescricao": "Celular",
+            "produtoDisponibilidadeDescricao": "Disponível para venda",
+            "quantidade": quantity,
+            "valorVenda": 2790,
+            "saudeBateria": 91,
+        }]})
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handle), base_url=settings.mercado_phone_base_url
+    ) as client:
+        cache = StoreCatalogCache(
+            MercadoPhoneClient(settings, client), settings, cache_path=tmp_path / "inventory.json"
+        )
+        agent = AgentService(cache, FAQStore(settings.faq_file), settings, offline=True)
+        decision = await agent.respond(
+            "Olá, entro em contato para saber mais informações sobre o produto "
+            "IPHONE 14 PRO - PRATEADO - 256gb de código (estoque): 12725456 "
+            "visto no catálogo online\n\nhttps://app.mercadophone.tech/index.php?"
+            "class=CatalogoProdutoView&tag=cwbiphones&produto_id=12725456&catalogo_produto_id=0"
+        )
+
+    assert not decision.handoff
+    assert [request.url.path for request in requests] == ["/api/v1/inventory"]
+    if returned_id == 12725456 and quantity:
+        assert decision.product_references == ["12725456"]
+        assert "PRATEADO — 256GB — SEMINOVO" in decision.reply
+        assert "2.790,00" in decision.reply
+        assert "91%" in decision.reply
+    else:
+        assert not decision.product_references
+        assert "Não localizei" in decision.reply
 
 
 @pytest.mark.asyncio

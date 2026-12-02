@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from app.agent import (
     AgentDecision,
     CASE_ACCESSORY_REPLY,
@@ -616,7 +618,9 @@ async def _try_catalog_product_reference(
     if product_id is None:
         return None
 
-    method = getattr(self.cache, "get", None)
+    method = getattr(self.cache, "get_catalog_reference", None)
+    if not callable(method):
+        method = getattr(self.cache, "get", None)
     if not callable(method):
         return AgentDecision(
             reply="Vou encaminhar esse link do catálogo para um atendente confirmar o aparelho.",
@@ -627,7 +631,10 @@ async def _try_catalog_product_reference(
 
     try:
         item = await method(product_id)
-    except Exception:
+    except Exception as exc:
+        logging.getLogger(__name__).warning(
+            "Catalog reference lookup failed (%s)", type(exc).__name__
+        )
         return AgentDecision(
             reply="Não consegui consultar esse aparelho agora. Vou encaminhar sua mensagem para um atendente confirmar.",
             handoff=True,
