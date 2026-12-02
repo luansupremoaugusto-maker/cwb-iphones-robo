@@ -106,6 +106,19 @@ class MercadoPhoneClient:
         page_limit = min(limit or self.settings.mercado_page_limit, 300)
         return await self._get("/api/v1/inventory", params={"page": page, "limit": page_limit})
 
+    async def fetch_inventory_item(self, product_id: str) -> InventoryItem | None:
+        payload = await self._get(
+            "/api/v1/inventory", params={"codigoProduto": product_id, "page": 1, "limit": 1}
+        )
+        rows = payload.get("items")
+        if not isinstance(rows, list):
+            raise MercadoPhoneError("Resposta de estoque sem lista items")
+        matching_rows = [
+            row for row in rows if isinstance(row, dict) and str(row.get("id")) == product_id
+        ]
+        items = await self._normalize_inventory_items(matching_rows)
+        return next(iter(items), None)
+
     async def fetch_storage_size_map(self) -> dict[str, str]:
         payload = await self._get(
             "/api/v1/catalog/storage-sizes",
@@ -144,6 +157,11 @@ class MercadoPhoneClient:
                 break
             page += 1
 
+        return await self._normalize_inventory_items(raw_items_collected)
+
+    async def _normalize_inventory_items(
+        self, raw_items: list[dict[str, Any]]
+    ) -> list[InventoryItem]:
         needs_storage_size_lookup = any(
             _first_raw_value(raw, "gbId", "storageSizeId", "storage_size_id") not in (None, "")
             and _extract_capacity(
@@ -152,7 +170,7 @@ class MercadoPhoneClient:
                 str(raw.get("descricao") or raw.get("aparelhoDescricao") or ""),
             )
             is None
-            for raw in raw_items_collected
+            for raw in raw_items
         )
         storage_size_by_id: dict[str, str] = {}
         if needs_storage_size_lookup:
@@ -166,7 +184,7 @@ class MercadoPhoneClient:
 
         collected = [
             normalize_inventory_item(raw, storage_size_by_id=storage_size_by_id)
-            for raw in raw_items_collected
+            for raw in raw_items
         ]
         return [item for item in collected if item.external_id and item.name]
 

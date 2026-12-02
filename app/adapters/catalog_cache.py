@@ -1308,6 +1308,16 @@ class StoreCatalogCache(InventoryCache):
             return None
         return await self._attach_remote_photos(next(iter(unique_top.values())))
 
+    async def get_catalog_reference(self, product_id: str):
+        item = next(
+            (item for item in self.items if item.external_id == product_id), None
+        ) if self.ready else None
+        if item is None:
+            item = await self.client.fetch_inventory_item(product_id)
+        if item is None or not _is_device_item(item) or not _is_available_item(item):
+            return None
+        return item
+
     async def get(self, product_id: str):
         item = await super().get(product_id)
         if item is None or not _is_device_item(item):
