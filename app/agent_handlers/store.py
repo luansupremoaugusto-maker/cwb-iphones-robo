@@ -473,7 +473,12 @@ def _try_catalog_multiple_questions(
         if not clause_intents:
             return None
         intents.update(clause_intents)
-    if len(intents) < 2 or not (intents & {"charger", "case", "condition"}):
+    if (
+        len(intents) < 2
+        or not (intents & {"charger", "case", "condition"})
+        or (intents == {"charger", "case"} and not asks_gift)
+    ):
+        # The established accessories reply already answers this single-topic turn.
         return None
 
     used, sealed = scope
