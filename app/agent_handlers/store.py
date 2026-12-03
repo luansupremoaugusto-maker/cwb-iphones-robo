@@ -16,10 +16,12 @@ from app.agent_rules.store import (
 
 from app.agent import (
     AgentDecision,
+    CONDITION_HANDOFF_REASON,
     DELIVERY_FEE_HANDOFF_REASON,
     DELIVERY_FEE_HANDOFF_REPLY,
     _appointment_context,
     _customer_product_request_context_query,
+    _CATALOG_CONTEXT_ACKNOWLEDGEMENT_RE,
     _delivery_or_pickup_reply,
     _delivery_payment_reply,
     _has_delivery_context,
@@ -38,7 +40,10 @@ from app.agent import (
     _is_delivery_or_pickup_request,
     _is_delivery_payment_question,
     _is_delivery_quote_followup,
+    _is_device_condition_question,
     _is_explicit_catalog_price_request,
+    _is_payment_methods_question,
+    _is_technical_assistance_request,
     _is_explicit_human_request,
     _is_physical_store_request,
     _is_pickup_schedule_request,
@@ -62,6 +67,7 @@ from app.agent import (
     _visit_date_for_request,
     _visit_day_reply,
     _visit_time_for_request,
+    standalone_greeting,
 )
 from app.trade_in import (
     is_non_apple_trade_in_request,
@@ -369,6 +375,151 @@ def _try_physical_store(self, text: str) -> AgentDecision | None:
         return None
     reply = _today_store_reply(self.faq)
     return AgentDecision(reply=reply, confidence="high")
+
+
+# This bounded composite route only handles FAQ-style questions about a
+# current purchase. Quotes, links, delivery and simulations keep their routes.
+_CATALOG_FAQ_SPLIT_RE = re.compile(
+    r"[?!;\n]+|\s+e\s+(?=(?:tem\s+garantia|qual\s+(?:a\s+)?garantia|"
+    r"(?:voces\s+)?parcelam?\b|em\s+ate\s+quantas\b))"
+)
+_CAPA_RE = re.compile(r"\b(?:capinhas?|capas?|cases?|peliculas?|protetor(?:es)?\s+de\s+camera)\b")
+_CHARGER_RE = re.compile(r"\b(?:carregador(?:es)?|fontes?|cabos?)\b")
+_INCLUDED_RE = re.compile(r"\b(?:tem|vem|acompanha\w*|inclui\w*|inclus\w*|brinde|gratis)\b")
+_GENERAL_INSTALLMENTS_RE = re.compile(
+    r"(?:e\s+)?(?:(?:voce|voces|vc|vcs)\s+)?"
+    r"(?:parcelam?|da\s+(?:pra|para)\s+parcelar|pode\s+parcelar|"
+    r"parcela(?:m)?\s+no\s+cartao(?:\s+de\s+credito)?|"
+    r"(?:em\s+)?(?:ate\s+)?quantas\s+vezes\s+(?:parcela(?:m)?|da))"
+)
+_DEVICE_STATE_RE = re.compile(
+    r"\b(?:como\s+(?:esta|estao|e|sao)|qual\s+(?:e|o|a)|quais\s+sao)\b"
+    r".{0,24}\b(?:condic(?:ao|oes)|estado)\b"
+    r".{0,26}\b(?:aparelho|celular|iphone|unidade|dele|dela)\b"
+)
+_GENERAL_WARRANTY_RE = re.compile(
+    r"\b(?:tem|possui|qual|quanto|quanto\s+tempo|prazo|duracao)\b.{0,35}\bgarantia\b"
+    r"|^\s*(?:e\s+)?garantia(?:\s+de\s+quanto\s+tempo)?\s*$"
+)
+_SPECIAL_FAQ_CUE_RE = re.compile(
+    r"\b(?:entrega|frete|retirada|agendar|motoboy|sedex|fotos?|imagens?|"
+    r"link|boleto|pix|reembolso|devolucao|assistencia|consert\w*|"
+    r"simul\w*|em\s+\d{1,2}\s*(?:x|vezes)|"
+    r"meu\s+(?:aparelho|iphone|celular)|comprei|cobre|cobertura|"
+    r"garantia\s+(?:da\s+apple|apple|estendida|ate\b))\b"
+)
+
+
+def _catalog_offer_policy_scope(
+    text: str, history: list[dict[str, str]] | None,
+) -> tuple[bool, bool] | None:
+    normalized = _normalize(text)
+    context_models = _requested_iphone_model_keys(text)
+    if _has_seminovo_reference(normalized) or _has_sealed_reference(normalized):
+        return _has_seminovo_reference(normalized), _has_sealed_reference(normalized)
+    for entry in reversed(history or []):
+        if entry.get("role") != "assistant":
+            continue
+        quote = _normalize(entry.get("content", ""))
+        if not (_has_product_reference(quote) and re.search(r"\br\$\s*\d", quote)):
+            continue
+        if context_models and not set(context_models).issubset(_requested_iphone_model_keys(quote)):
+            break
+        # Stop at the most recent offer even when its condition is mixed or
+        # absent. An older quote must not decide the new unit's coverage.
+        return _has_seminovo_reference(quote), _has_sealed_reference(quote)
+    if context_models:
+        return False, False
+    return None
+
+
+def _try_catalog_multiple_questions(
+    self, text: str, history: list[dict[str, str]] | None,
+) -> AgentDecision | None:
+    normalized = _normalize(text)
+    if (
+        _SPECIAL_FAQ_CUE_RE.search(normalized)
+        or _is_technical_assistance_request(text)
+        or _is_explicit_catalog_price_request(text)
+        or trade_in_em_andamento(history)
+        or is_trade_in_request(text)
+    ):
+        return None
+    scope = _catalog_offer_policy_scope(text, history)
+    if scope is None:
+        return None
+
+    intents: set[str] = set()
+    asks_gift = False
+    for clause in _CATALOG_FAQ_SPLIT_RE.split(text):
+        clause = _normalize(clause).strip(" .,:")
+        if not clause or standalone_greeting(clause) or _CATALOG_CONTEXT_ACKNOWLEDGEMENT_RE.fullmatch(clause):
+            continue
+        clause_intents: set[str] = set()
+        if _DEVICE_STATE_RE.search(clause) or _is_device_condition_question(clause):
+            clause_intents.add("condition")
+        if _GENERAL_WARRANTY_RE.search(clause):
+            clause_intents.add("warranty")
+        if _INCLUDED_RE.search(clause):
+            if _CHARGER_RE.search(clause):
+                clause_intents.add("charger")
+            if _CAPA_RE.search(clause):
+                clause_intents.add("case")
+                asks_gift |= bool(re.search(r"\b(?:brinde|gratis|gratuit\w*)\b", clause))
+        if _GENERAL_INSTALLMENTS_RE.fullmatch(clause):
+            clause_intents.add("installments")
+        elif _is_payment_methods_question(clause):
+            clause_intents.add("payment")
+        if not clause_intents:
+            return None
+        intents.update(clause_intents)
+    if (
+        len(intents) < 2
+        or not (intents & {"charger", "case", "condition"})
+        or (intents == {"charger", "case"} and not asks_gift)
+    ):
+        # The established accessories reply already answers this single-topic turn.
+        return None
+
+    used, sealed = scope
+    known_used = used and not sealed
+    known_sealed = sealed and not used
+    replies: list[str] = []
+    if "condition" in intents:
+        description = "As opções são seminovas. " if known_used else ""
+        replies.append(
+            f"Estado do aparelho: {description}O catálogo não confirma o estado físico de cada unidade. "
+            "Vou encaminhar para um atendente verificar esse detalhe com você."
+        )
+    if "warranty" in intents:
+        policy = "garantia_seminovos" if known_used else "garantia_lacrados" if known_sealed else "garantia"
+        replies.append(f"Garantia: {self.faq.get(policy)}")
+    if "charger" in intents:
+        charger_lines = [
+            self.faq.get(topic)
+            for topic, include in (
+                ("carregador_seminovo", not known_sealed),
+                ("carregador_lacrado", not known_used),
+            )
+            if include
+        ]
+        replies.append(f"Carregador: {' '.join(charger_lines)}")
+    if "case" in intents:
+        case_policy = (
+            self.faq.get("capinha_brinde") if asks_gift
+            else self.faq.get("capinhas")
+        )
+        replies.append(f"Capinha: {case_policy}")
+    if "payment" in intents:
+        replies.append(f"Pagamento: {self.faq.get('pagamento')}")
+    elif "installments" in intents:
+        replies.append(f"Parcelamento: {self.faq.get('parcelamento')}")
+    return AgentDecision(
+        reply="\n\n".join(replies),
+        handoff="condition" in intents,
+        handoff_reason=CONDITION_HANDOFF_REASON if "condition" in intents else None,
+        confidence="high",
+    )
 
 
 _TRADE_IN_WARRANTY_STATUS_RE = re.compile(

@@ -3502,6 +3502,14 @@ class AgentService:
         sealed_order_payment_decision = self._try_sealed_order_payment(text, history)
         if sealed_order_payment_decision is not None:
             return protect_customer_decision(sealed_order_payment_decision)
+        if not image_description:
+            from app.agent_handlers.store import _try_catalog_multiple_questions
+
+            policy_history = [*(history or []), quoted_offer] if quoted_offer else history
+            multi_question_answer = _try_catalog_multiple_questions(self, text, policy_history)
+            if multi_question_answer is not None:
+                return protect_customer_decision(multi_question_answer)
+
         if _is_catalog_purchase_advice_question(combined_request, history):
             return protect_customer_decision(
                 AgentDecision(
