@@ -105,7 +105,7 @@ async def test_whatsapp_business_greeting_does_not_hold_initial_product_question
 
 
 @pytest.mark.parametrize(
-    "greeting", ["Boa tarde", "Olá, boa tarde! Tudo bem?", "Bom dia meu amigo\nTd bem?"]
+    "greeting", ["Ola bom dia", "Boa tarde", "Olá, boa tarde! Tudo bem?", "Bom dia meu amigo\nTd bem?"]
 )
 @pytest.mark.parametrize("business_greeted", [True, False])
 async def test_standalone_greeting_keeps_bot_available_for_payment_question(greeting, business_greeted):
@@ -141,11 +141,48 @@ async def test_standalone_greeting_keeps_bot_available_for_payment_question(gree
         replies = [
             call.args[1] for call in runtime.processor._send_customer.await_args_list
         ]
-        assert len(replies) == (1 if business_greeted else 2)
-        if not business_greeted:
+        assert len(replies) == 2
+        if business_greeted:
+            assert "modelo" in replies[0]
+            assert "estoque e o preço" in replies[0]
+            assert "Como posso te ajudar?" not in replies[0]
+        else:
             assert "Como posso te ajudar?" in replies[0]
         assert "Não parcelamos no boleto" in replies[-1]
         runtime.processor._notify_admins.assert_not_awaited()
+    finally:
+        await runtime.aclose()
+
+
+@pytest.mark.parametrize("hold", [None, "paused", "human_active", "human_pending", "closed"])
+async def test_native_welcome_reply_uses_normal_send_and_does_not_override_controls(hold):
+    runtime = build_runtime(_settings(), offline=True)
+    phone = "5511000000019"
+    inbound = {
+        "phone": phone, "messageId": "greet-01", "fromMe": False,
+        "text": {"message": "Oi bom dia"},
+    }
+    native_welcome = {
+        "phone": phone, "messageId": "business-01", "fromMe": True, "fromApi": False,
+        "text": {"message": "Cwb.iphones agradece seu contato. Como podemos ajudar?"},
+    }
+    try:
+        if hold == "paused":
+            runtime.repository.set_bot_control_state("paused", "Teste", "admin")
+        elif hold:
+            runtime.repository.set_conversation_status(phone, hold)
+
+        for _ in range(2):
+            await runtime.processor.process_batch([inbound, native_welcome])
+
+        detail = runtime.repository.conversation_detail(phone)
+        outbound = [m for m in detail["messages"] if m["direction"] == "outbound"]
+        if hold:
+            assert outbound == []
+        else:
+            assert len(outbound) == 1
+            assert outbound[0]["text"].startswith("Bom dia!")
+            assert "estoque e o preço" in outbound[0]["text"]
     finally:
         await runtime.aclose()
 
