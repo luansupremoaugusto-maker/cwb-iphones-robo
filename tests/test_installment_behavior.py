@@ -85,6 +85,36 @@ def build_cache(tmp_path):
     return cache, settings
 
 
+@pytest.mark.parametrize("catalog_note", ["", "\nEncontrei no catálogo apenas em 18x."])
+@pytest.mark.asyncio
+async def test_send_installment_simulation_for_sealed_iphone_in_fewer_payments(
+    tmp_path, catalog_note
+):
+    cache, settings = build_cache(tmp_path)
+    cache.sealed_cache.items = [
+        InventoryItem(
+            external_id="sheet:pro-max",
+            name="iPhone 17 Pro Max",
+            capacity="256 GB",
+            price_brl=8000,
+            condition="novo lacrado",
+            source="google_sheets",
+            search_text="iphone 17 pro max 256 gb novo lacrado",
+        )
+    ]
+    agent = AgentService(cache, FAQStore(settings.faq_file), settings, offline=True)
+    decision = await agent.respond(
+        "Oiii, tudo bem?\n"
+        "Poderia me enviar a simulação do parcelado do 17 pro max lacrado em menos vezes, "
+        f"por gentileza?{catalog_note}"
+    )
+
+    assert "Parcelamento do iPhone 17 Pro Max 256 GB" in decision.reply
+    assert "Preço à vista: R$ 8.000,00" in decision.reply
+    assert all(f"\n{count}x de R$" in decision.reply for count in range(1, 19))
+    assert "bairro ou CEP" not in decision.reply
+
+
 @pytest.mark.asyncio
 async def test_installments_for_two_quoted_iphones_at_same_price(tmp_path):
     cache, settings = build_cache(tmp_path)

@@ -9,7 +9,7 @@ import pytest
 import app.agent as agent_module
 from app.adapters.catalog_cache import StoreCatalogCache
 from app.agent import AgentService
-from app.agent_rules.store import _is_delivery_or_pickup_request
+from app.agent_rules.store import _is_delivery_or_pickup_request, _is_delivery_payment_question
 from app.config import Settings
 from app.faq import FAQStore
 from app.schemas import InventoryItem
@@ -59,6 +59,12 @@ def test_ready_stock_phrase_does_not_count_as_a_shipping_request():
     assert not _is_delivery_or_pickup_request("Preciso a pronta entrega mesmo")
     assert _is_delivery_or_pickup_request(
         "Tem iPhone 17e à pronta entrega? Vocês fazem entrega em Colombo?"
+    )
+
+
+def test_installment_simulation_does_not_hide_an_explicit_shipping_question():
+    assert _is_delivery_payment_question(
+        "Pode me enviar a simulação do parcelado? Vocês enviam o iPhone por Sedex?"
     )
 
 
