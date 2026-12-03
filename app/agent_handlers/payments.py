@@ -1008,6 +1008,90 @@ async def _try_full_installment_table(
         confidence="high",
     )
 
+async def _compare_entry_on_quoted_units(
+    cache: Any, query: str, text: str, entry_amount: float
+) -> AgentDecision | None:
+    # The contextual query may include the last availability message verbatim.
+    # Its rows are alternatives, not a combined selection of color or battery.
+    options = _quoted_iphone_options(query)
+    models = _requested_iphone_model_keys(query)
+    if len(options) < 2 or len(models) != 1:
+        return None
+    normalized = _normalize(text)
+    if (
+        _requested_catalog_colors(text, [])
+        or _requested_capacity_keys(text)
+        or _requested_battery_health(text) is not None
+        or _has_seminovo_reference(normalized)
+        or _has_explicit_sealed_condition(normalized)
+        or re.search(r"\b(?:o|a|esse|essa)\s+de\s+r?\s*\$?\s*\d", normalized)
+    ):
+        return None
+    list_products = getattr(cache, "list_available_products", None)
+    if not callable(list_products):
+        return None
+
+    catalog = await list_products()
+    count = _requested_installments(text) or 18
+    normalized_options = [_normalize(option) for _, option, _ in options]
+    lines: list[str] = []
+    has_balance = False
+    for group in ("seminovos", "lacrados_pronta_entrega", "lacrados"):
+        for unit in catalog.get(group, []):
+            if _requested_iphone_model_keys(unit["nome"]) != models:
+                continue
+            capacity = unit.get("capacidade") or ""
+            color = unit.get("cor") or " / ".join(unit.get("cores") or [])
+            condition = unit["condicao"]
+            battery = unit.get("saude_bateria")
+            capacity_keys = _requested_capacity_keys(capacity)
+            if not any(
+                _requested_capacity_keys(option) == capacity_keys
+                and (not color or _normalize(color) in option)
+                and _requested_battery_health(option) in (None, battery)
+                and (not _has_seminovo_reference(option) or group == "seminovos")
+                and (not _has_explicit_sealed_condition(option) or group != "seminovos")
+                for option in normalized_options
+            ):
+                continue
+            prices = unit.get("precos_brl") or []
+            if not prices:
+                continue
+            price = prices[0]
+            details = [unit["nome"], capacity, color, condition]
+            if group == "lacrados":
+                details.append("por encomenda")
+            if battery is not None:
+                details.append(f"bateria {battery:g}%")
+            details.append(format_brl(price))
+            balance = round(price - entry_amount, 2)
+            payment = simulate_installment_balance(balance, count)
+            if payment.get("encontrado"):
+                has_balance = True
+                details.append(
+                    f"saldo de {format_brl(balance)} em "
+                    f"{count}x de {format_brl(payment['valor_parcela_brl'])}"
+                )
+            else:
+                details.append("a entrada cobre o preço à vista")
+            lines.append("• " + " — ".join(detail for detail in details if detail))
+
+    if not lines:
+        return AgentDecision(
+            reply="Não consegui confirmar nenhuma das opções da lista no estoque atual.",
+            confidence="medium",
+        )
+    entry = format_brl(entry_amount)
+    if re.search(r"\bpix\b", normalized):
+        entry += " no Pix"
+    intro = f"Com {entry} de entrada, estas são as opções confirmadas:"
+    if has_balance:
+        intro = f"Sim, dá para dar {entry} de entrada e parcelar o saldo no cartão:"
+    if _is_no_interest_installment_question(text):
+        intro = f"{format_installment_rates(ask_for_model=False)}\n\n{intro}"
+    return AgentDecision(reply=f"{intro}\n\n" + "\n".join(dict.fromkeys(lines)), confidence="high")
+
+
 async def _try_entry_installment(
     self,
     text: str,
@@ -1086,6 +1170,11 @@ async def _try_entry_installment(
 
     query = _installment_context_query(request_text, history)
     try:
+        comparison = await _compare_entry_on_quoted_units(
+            self.cache, query, request_text, entry_amount
+        )
+        if comparison is not None:
+            return comparison
         method = getattr(self.cache, "simulate_all_installments_with_entry", None)
         if not callable(method):
             return None

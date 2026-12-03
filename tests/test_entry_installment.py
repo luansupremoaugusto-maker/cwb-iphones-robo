@@ -8,6 +8,7 @@ from app.adapters.catalog_cache import StoreCatalogCache
 from app.agent import AgentService
 from app.faq import FAQStore
 from app.installments import (
+    format_brl,
     format_installment_rates,
     format_installment_table,
     simulate_installment_table_with_entry,
@@ -390,3 +391,63 @@ def test_faq_allows_payment_with_multiple_cards():
 
     assert "mais de um cartão" in faq.get("pagamento")
     assert "mais de um cartão" in faq.get("cartões")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("count", [None, 12])
+async def test_pix_entry_compares_all_available_units_before_customer_selects(tmp_path, count):
+    items = [
+        InventoryItem(
+            external_id=f"mercado:test-{index}",
+            name="iPhone 15 Pro Max",
+            capacity="256 GB",
+            color=color,
+            battery_health=battery,
+            price_brl=price,
+            condition="seminovo",
+            availability="Disponível para venda",
+            quantity=1,
+            source="mercado_phone",
+            category="Celular",
+            search_text=f"iphone 15 pro max 256 gb {color} seminovo",
+        )
+        for index, (color, battery, price) in enumerate(
+            [("Titânio Azul", 81, 3550), ("Titânio Preto", 89, 4150),
+             ("Titânio Preto", 83, 3850), ("Titânio Preto", 83, 3750),
+             ("Titânio Branco", 90, 4200)]
+        )
+    ]
+    settings = Settings(google_sheets_enabled=False, mercado_cache_ttl_seconds=60)
+    cache = StoreCatalogCache(
+        FakeMercadoClient(items), settings, cache_path=tmp_path / "inventory.json"
+    )
+    cache.items = items
+    cache.last_refresh = time.time()
+    agent = AgentService(cache, FAQStore(settings.faq_file), settings, offline=True)
+
+    question = "tem 15 pro max?"
+    offer = await agent.respond(question)
+    assert all(f"R$ {price}" in offer.reply for price in ("3.550", "4.150", "3.850", "3.750", "4.200"))
+    # The white unit sold after the quote. Only the current inventory is valid.
+    cache.items = items[:-1]
+    history = [
+        {"role": "user", "content": question},
+        {"role": "assistant", "content": offer.reply},
+    ]
+    request = "tô com 2000 no pix\ne queria parcelar o resto"
+    request += f" em {count}x" if count else "\ntem como?"
+    decision = await agent.respond(request, history=history)
+
+    assert not decision.handoff
+    assert "R$ 2.000,00 no Pix" in decision.reply
+    assert "cartão" in decision.reply
+    for item in items[:-1]:
+        expected = simulate_installment_with_entry(item, 2000, count or 18)
+        option = next(line for line in decision.reply.splitlines()
+                      if format_brl(item.price_brl) in line)
+        assert item.color.casefold() in option.casefold()
+        assert f"{item.battery_health:g}%" in option
+        assert format_brl(expected["saldo_restante_brl"]) in option
+        assert f"{count or 18}x de {format_brl(expected['valor_parcela_brl'])}" in option
+    assert "R$ 4.200,00" not in decision.reply
+    assert not decision.image_urls
