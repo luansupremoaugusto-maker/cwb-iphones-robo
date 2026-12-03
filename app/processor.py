@@ -412,21 +412,18 @@ class MessageProcessor:
             )
             return
 
+        greeting_reply = None
         if business_greeted and all(
             incoming.kind == "text" and standalone_greeting(incoming.text or "")
             for incoming in incoming_messages
         ):
-            self.repository.audit(
-                "message_held",
-                phone,
-                {
-                    "protocol": protocol,
-                    "message_ids": stored_message_ids,
-                    "reason": "whatsapp_business_greeting_already_sent",
-                    "batch_size": len(incoming_messages),
-                },
+            # The native welcome is not a human reply. Give the customer a
+            # useful next step instead of repeating "Como podemos ajudar?".
+            salutation = standalone_greeting(last.text or "") or "olá"
+            greeting_reply = (
+                f"{salutation.capitalize()}! 😊 Se estiver procurando um aparelho, "
+                "me diga o modelo e eu confiro o estoque e o preço pra você."
             )
-            return
 
         text_parts: list[str] = []
         image_descriptions: list[str] = []
@@ -500,10 +497,14 @@ class MessageProcessor:
 
         combined_image_description = "\n".join(image_descriptions).strip() or None
         try:
-            decision = await self.agent.respond(
-                combined_text,
-                history=previous_history,
-                image_description=combined_image_description,
+            decision = (
+                AgentDecision(reply=greeting_reply, confidence="high")
+                if greeting_reply is not None
+                else await self.agent.respond(
+                    combined_text,
+                    history=previous_history,
+                    image_description=combined_image_description,
+                )
             )
         except Exception as exc:
             self.repository.audit(
