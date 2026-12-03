@@ -685,6 +685,8 @@ def _is_visit_request(text: str) -> bool:
         "marcar horario",
         "marcar uma visita",
         "marcar visita",
+        "remarcar",
+        "reagendar",
         "agendar",
         "agendamento",
         "agenda pra mim",
@@ -745,6 +747,37 @@ def _is_reservation_request(text: str) -> bool:
     )
     return any(phrase in normalized for phrase in phrases)
 
+_VISIT_ALTERNATIVE_RE = re.compile(
+    r"[\n.!?;]+|,(?!\s*(?:(?:eu\s+)?n[aã]o|sem\s+tempo)\b)"
+    r"|\b(?:mas|por[eé]m|ou)\s+", re.IGNORECASE,
+)
+_VISIT_DECLINE_RE = re.compile(
+    r"\bnao\s+(?:(?:eu|vou)\s+)?(?:consig\w*|poss\w*|d[aá]|vai\s+dar|tem\s+como)\b"
+    r"|\bsem\s+tempo\b"
+)
+_VISIT_DATE_CORRECTION_RE = re.compile(
+    r"^\s*(?:o\s+)?dia\s+\d{1,2}(?:/\d{1,2}(?:/\d{4})?)?\s+[eé]\s+hoje[.?!\s]*$",
+    re.IGNORECASE,
+)
+
+
+def _visit_positive_clauses(text: str) -> list[str]:
+    return [
+        clause.strip()
+        for clause in _VISIT_ALTERNATIVE_RE.split(text or "")
+        if clause.strip()
+        and not _VISIT_DECLINE_RE.search(_normalize(clause))
+        and not _VISIT_DATE_CORRECTION_RE.fullmatch(clause)
+    ]
+
+
+def _declines_visit_day(text: str) -> bool:
+    return any(
+        _VISIT_DECLINE_RE.search(_normalize(clause)) and _has_visit_date_reference(clause)
+        for clause in _VISIT_ALTERNATIVE_RE.split(text or "")
+    )
+
+
 def _has_visit_date_reference(text: str) -> bool:
     normalized = _normalize(text)
     if not normalized:
@@ -760,6 +793,7 @@ def _has_visit_date_reference(text: str) -> bool:
         "amanha",
         "hoje",
         "proxima semana",
+        "semana que vem",
         "esta semana",
     )
     return (
@@ -839,7 +873,8 @@ def _latest_appointment_date_offer(
 
     content = last_assistant.get("content", "")
     offer = re.search(
-        r"\b(?:marcar|solicitar)\s+(?:sua\s+|uma\s+)?visita\s+para\s+([^,\r\n.!?]+)",
+        r"\b(?:marcar|solicitar)\s+(?:sua\s+|uma\s+)?visita\s+para\s+"
+        r"([^,\r\n.!?]+(?:,\s*\d{1,2}/\d{1,2}(?:/\d{4})?)?)",
         content,
         re.IGNORECASE,
     )
@@ -966,18 +1001,21 @@ def _is_handoff_confirmation(text: str, history: list[dict[str, str]] | None) ->
     normalized_latest_reply = _normalize(latest_assistant_reply)
     return any(marker in normalized_latest_reply for marker in offer_markers)
 
-def _appointment_context(text: str, history: list[dict[str, str]] | None) -> str:
+def _appointment_context(history: list[dict[str, str]] | None) -> str | None:
     previous_user_text = [
         entry.get("content", "").strip()
         for entry in (history or [])
         if entry.get("role") == "user" and entry.get("content", "").strip()
         and not _is_today_store_status_request(entry.get("content", ""))
     ]
-    context_parts = [*previous_user_text[-4:]]
-    latest_offer = _latest_appointment_date_offer(history)
-    if latest_offer:
-        context_parts.insert(0, latest_offer)
-    return "\n".join([*context_parts, text.strip()]).strip()
+    # A specific customer date beats an assistant suggestion. Stop looking
+    # back once the customer has declined a day or switched to a new window.
+    for previous in reversed(previous_user_text[-4:]):
+        if _visit_date_for_request(previous):
+            return previous
+        if _has_visit_date_reference(previous) and not _VISIT_DATE_CORRECTION_RE.fullmatch(previous):
+            return None
+    return _latest_appointment_date_offer(history) or ""
 
 def _store_address(faq: FAQStore) -> str:
     return faq.get("address") or (
@@ -1040,13 +1078,15 @@ def _visit_date_for_request(
     text: str,
     now: datetime | None = None,
 ) -> datetime | None:
-    normalized = _normalize(text)
     current = now or _store_now()
-    if re.search(r"\b(?:hoje|hj)\b", normalized):
-        return current
-    if "amanha" in normalized:
-        return current + timedelta(days=1)
+    for clause in reversed(_visit_positive_clauses(text)):
+        visit_day = _visit_date_in_clause(_normalize(clause), current)
+        if visit_day is not None:
+            return visit_day
+    return None
 
+
+def _visit_date_in_clause(normalized: str, current: datetime) -> datetime | None:
     numeric_date = re.search(
         r"\b(?P<day>0?[1-9]|[12]\d|3[01])/(?P<month>0?[1-9]|1[0-2])"
         r"(?:/(?P<year>\d{4}))?\b",
@@ -1073,6 +1113,23 @@ def _visit_date_for_request(
             if explicit_year or visit_day.date() >= current.date():
                 return visit_day
         return None
+
+    day_only = re.search(r"\bdia\s+(0?[1-9]|[12]\d|3[01])\b(?!/)", normalized)
+    if day_only:
+        day = int(day_only.group(1))
+        for month_offset in range(12):
+            year, month_index = divmod(current.year * 12 + current.month - 1 + month_offset, 12)
+            try:
+                visit_day = current.replace(year=year, month=month_index + 1, day=day)
+            except ValueError:
+                continue
+            if visit_day.date() >= current.date():
+                return visit_day
+        return None
+    if re.search(r"\b(?:hoje|hj)\b", normalized):
+        return current
+    if re.search(r"\bamanha\b", normalized):
+        return current + timedelta(days=1)
 
     match = re.search(
         r"\b(segunda(?:[- ]feira)?|terca(?:[- ]feira)?|quarta(?:[- ]feira)?|"
