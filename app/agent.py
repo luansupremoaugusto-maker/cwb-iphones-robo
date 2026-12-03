@@ -2065,10 +2065,16 @@ def _pending_iphone_variant_catalog_context(
 ) -> str | None:
     """Resolve a Pro Max mention against one recently offered base iPhone model."""
     normalized = _normalize(text)
+    named_price_followup = bool(
+        re.search(
+            r"\biphone\s+pro\s+max\b.{0,30}\b(?:preco|valor|custa|quanto)\b",
+            normalized,
+        )
+    )
     if (
         not normalized
         or not history
-        or _has_product_reference(normalized)
+        or (_has_product_reference(normalized) and not named_price_followup)
         or _requested_iphone_model_keys(text)
         or _is_photo_request(text)
         or _is_accessory_catalog_request(text)
@@ -2076,7 +2082,7 @@ def _pending_iphone_variant_catalog_context(
     ):
         return None
 
-    has_variant_followup = bool(
+    has_variant_followup = named_price_followup or bool(
         re.fullmatch(
             r"(?:(?:e|ou|nem|tem|teria)\s+)*(?:o\s+)?pro\s+max[?!.,]*",
             normalized,
@@ -4173,6 +4179,14 @@ class AgentService:
         )
         if catalog_product_decision is not None:
             return protect_customer_decision(catalog_product_decision)
+
+        variant_quote = _pending_iphone_variant_catalog_context(text, history)
+        if variant_quote is not None:
+            quoted = await self._try_product_availability(
+                variant_quote, report_unavailable_models=True, offer_other_models=False,
+            )
+            if quoted is not None:
+                return protect_customer_decision(quoted)
 
         availability_decision = await self._try_available_products(text)
         if availability_decision is not None:

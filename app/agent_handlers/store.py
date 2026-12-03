@@ -3,8 +3,16 @@
 from __future__ import annotations
 
 import re
+from datetime import timedelta
 
-from app.agent_rules.store import _is_tomorrow_store_status_request, _requests_first_visit_slot
+from app.agent_rules.store import (
+    _declines_visit_day,
+    _is_tomorrow_store_status_request,
+    _requests_first_visit_slot,
+    _store_now,
+    _visit_positive_clauses,
+    _VISIT_DATE_CORRECTION_RE,
+)
 
 from app.agent import (
     AgentDecision,
@@ -18,10 +26,8 @@ from app.agent import (
     _has_product_reference,
     _has_sealed_reference,
     _has_seminovo_reference,
-    _has_today_visit_offer,
     _has_unanswered_reservation_request,
     _has_visit_date_reference,
-    _has_visit_time_reference,
     _installment_context_query,
     _is_appointment_followup,
     _is_accessory_inclusion_question,
@@ -254,16 +260,32 @@ def _try_visit_scheduling(
         reply = _reservation_reply(self.faq, visit_day=visit_day)
         return AgentDecision(reply=reply, confidence="high")
 
-    context = _appointment_context(text, history)
-    first_slot_requested = _requests_first_visit_slot(text)
-    if (
-        is_followup
-        and (_has_visit_time_reference(context) or first_slot_requested)
-        and not _has_visit_date_reference(context)
-        and _has_today_visit_offer(history)
-    ):
-        context = f"hoje\n{context}"
-    visit_day = _visit_date_for_request(text) or _visit_date_for_request(context)
+    positive_text = "\n".join(_visit_positive_clauses(text))
+    current_day = _visit_date_for_request(text)
+    correction = bool(_VISIT_DATE_CORRECTION_RE.fullmatch(text))
+    changed_window = bool(
+        re.search(r"\b(?:semana que vem|proxima semana|outro dia)\b", _normalize(positive_text))
+    ) and current_day is None
+    declined = _declines_visit_day(text)
+    normalized = _normalize(positive_text)
+    accepts_pickup = bool(
+        is_visit and not (changed_window or declined or _has_visit_date_reference(positive_text))
+        and re.search(r"\b(?:agenda|agende|marque)\s+(?:pra|para)\s+mim\b", normalized)
+    )
+    context = (
+        _appointment_context(history)
+        if (is_followup or accepts_pickup) and not (changed_window or declined)
+        else ""
+    )
+    pickup_window = bool(
+        accepts_pickup and context and _is_pickup_schedule_request(context)
+        and _visit_time_for_request(context) is not None
+    )
+    visit_day = current_day or _visit_date_for_request(context or "")
+    if correction and visit_day is not None and visit_day.date() <= _store_now().date():
+        visit_day = None
+    first_slot_requested = _requests_first_visit_slot(positive_text)
+    visit_time = _visit_time_for_request(positive_text)
     if visit_day is not None and not _is_business_weekday(visit_day):
         reply = (
             _reservation_reply(self.faq, visit_day=visit_day)
@@ -271,29 +293,29 @@ def _try_visit_scheduling(
             else _visit_day_reply(visit_day)
         )
         return AgentDecision(reply=reply, confidence="high")
-    if _has_visit_date_reference(context) and (
-        _has_visit_time_reference(context) or (first_slot_requested and visit_day is not None)
-    ):
+    if visit_day is not None and pickup_window:
+        return AgentDecision(
+            reply=(
+                "Vou encaminhar sua solicitação de retirada para "
+                f"{_today_label(visit_day)}, no período que você informou, "
+                f"para um atendente confirmar. Endereço: {_store_address(self.faq)}"
+            ),
+            handoff=True,
+            handoff_reason="Agendamento de retirada solicitado; atendente deve confirmar o horário",
+            confidence="high",
+        )
+    if visit_day is not None and (visit_time is not None or first_slot_requested) and not correction:
         address = self.faq.get("address") or (
             "Avenida Nossa Senhora da Luz, 1341 - Jardim Social, Curitiba - PR, 82520-060"
         )
-        visit_time = _visit_time_for_request(text)
         if first_slot_requested and visit_time is None:
             visit_time = "09:00"
-        if visit_day is not None and visit_time is not None:
-            reply = (
-                "Perfeito 😊 Vou registrar a solicitação da sua visita para "
-                f"{_today_label(visit_day)}, às {visit_time}, e encaminhar para um "
-                "atendente confirmar. O atendimento é feito com horário marcado. "
-                f"Endereço: {address}"
-            )
-        else:
-            reply = (
-                "Perfeito 😊 Vou registrar a solicitação da sua visita para o dia e horário "
-                "informados e encaminhar para um atendente confirmar. O atendimento é feito "
-                "com horário marcado. "
-                f"Endereço: {address}"
-            )
+        reply = (
+            "Perfeito 😊 Vou registrar a solicitação da sua visita para "
+            f"{_today_label(visit_day)}, às {visit_time}, e encaminhar para um "
+            "atendente confirmar. O atendimento é feito com horário marcado. "
+            f"Endereço: {address}"
+        )
         if is_reservation:
             reply = (
                 f"{_reservation_policy(self.faq)} Não consigo garantir que o aparelho "
@@ -313,13 +335,31 @@ def _try_visit_scheduling(
             confidence="high",
         )
 
-    if "amanha" in _normalize(text):
+    if (
+        current_day is not None
+        and current_day.date() == (_store_now() + timedelta(days=1)).date()
+        and re.search(r"\bamanha\b", _normalize(positive_text))
+    ):
         reply = _tomorrow_store_reply(self.faq)
         return AgentDecision(reply=reply, confidence="high")
 
-    visit_day = _visit_date_for_request(text)
     if visit_day is not None:
-        return AgentDecision(reply=_visit_day_reply(visit_day), confidence="high")
+        reply = _visit_day_reply(visit_day)
+        if correction:
+            reply = f"Você tem razão, desculpa pela confusão. {reply}"
+        return AgentDecision(reply=reply, confidence="high")
+
+    if changed_window or declined or correction or context is None or _has_visit_date_reference(positive_text):
+        if correction:
+            intro = "Você tem razão, desculpa pela confusão. "
+        elif changed_window and "outro dia" not in _normalize(positive_text):
+            intro = "Podemos ver um horário para a semana que vem. "
+        else:
+            intro = "Sem problema. "
+        return AgentDecision(
+            reply=f"{intro}Qual dia e horário ficam melhores para você?",
+            confidence="high",
+        )
 
     reply = _today_store_reply(self.faq)
     return AgentDecision(reply=reply, confidence="high")
