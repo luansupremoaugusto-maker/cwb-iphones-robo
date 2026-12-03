@@ -237,8 +237,13 @@ def _is_delivery_payment_question(
     normalized = _normalize(text)
     if not normalized:
         return False
+    shipping_text = re.sub(
+        r"\benviar\s+(?:(?:a|uma)\s+)?simulacao\b",
+        "",
+        normalized,
+    )
     has_delivery_context = bool(
-        re.search(r"\b(?:entreg\w*|motoboy|sedex|frete|envio|envi\w*)\b", normalized)
+        re.search(r"\b(?:entreg\w*|motoboy|sedex|frete|envio|envi\w*)\b", shipping_text)
     )
     has_payment_context = bool(
         re.search(

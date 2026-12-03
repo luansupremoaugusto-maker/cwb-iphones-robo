@@ -460,6 +460,7 @@ def _is_full_installment_request(text: str) -> bool:
         "quantas vezes",
         "me passa o parcelamento",
         "simulacao do parcelamento",
+        "simulacao do parcelado",
         "simulacao de parcelamento",
         "simular o parcelamento",
         "simular parcelamento",
