@@ -1625,12 +1625,16 @@ def _installment_context_query(
         if len(_requested_iphone_model_keys(customer_context)) != 1:
             continue
         normalized_selection = _normalize(customer_context)
+        # Asking for both conditions is a comparison, not a unit selection.
+        selected_one_condition = (
+            _has_explicit_sealed_condition(normalized_selection)
+            != _has_seminovo_reference(normalized_selection)
+        )
         has_selection_detail = (
             len(_requested_capacity_keys(customer_context)) == 1
             or _requested_battery_health(customer_context) is not None
             or bool(_requested_catalog_colors(customer_context, []))
-            or _has_explicit_sealed_condition(normalized_selection)
-            or _has_seminovo_reference(normalized_selection)
+            or selected_one_condition
         )
         if not has_selection_detail:
             continue
