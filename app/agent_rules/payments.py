@@ -1180,8 +1180,11 @@ def _quoted_iphone_options(offer: str) -> list[tuple[float, str, str]]:
         label = re.sub(r"^[-•*\s]+", "", line)
         label = _QUOTED_OPTION_PRICE.sub("", label).strip(" :-—")
         label = re.sub(r"\s*[:—]\s*(?=\|)", " ", label)
-        if not _requested_iphone_model_keys(label):
-            label = f"{model_heading} {label}".strip()
+        first_field = re.split(r"\s+[—–-]\s+", label, maxsplit=1)[0]
+        if model_heading and not _requested_iphone_model_keys(first_field):
+            # The quantity later in a grouped row can look like a bare model.
+            # Keep the actual model heading separate from the color field.
+            label = f"{model_heading} — {label}"
         if len(_requested_iphone_model_keys(label)) != 1 or len(_requested_capacity_keys(label)) != 1:
             continue
         amount = _parse_brl_amount(price.group("amount"))
