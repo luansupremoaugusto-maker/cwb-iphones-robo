@@ -6,6 +6,7 @@ import pytest
 
 from app.adapters.catalog_cache import StoreCatalogCache
 from app.agent import AgentService
+from app.agent_rules.catalog_formatting import _format_available_products
 from app.faq import FAQStore
 from app.installments import (
     format_brl,
@@ -529,3 +530,48 @@ async def test_pix_entry_keeps_quoted_sealed_colors_across_separators(
     assert "Laranja" not in sealed_line
     assert "saldo de R$ 5.700,00 em 12x" in sealed_line
     assert "R$ 8.100,00" not in decision.reply
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("quantity", [2, 3])
+async def test_pix_entry_keeps_grouped_color_without_adding_unquoted_color(tmp_path, quantity):
+    def item(color, price, quantity=1):
+        return InventoryItem(
+            external_id=f"mercado:iphone-13-{color}",
+            name="iPhone 13",
+            capacity="128 GB",
+            condition="seminovo",
+            color=color,
+            battery_health=91,
+            price_brl=price,
+            availability="Disponível para venda",
+            quantity=quantity,
+            source="mercado_phone",
+            category="Celular",
+            search_text=f"iphone 13 128 gb {color} seminovo",
+        )
+
+    quoted = [item("Preto", 2450, quantity), item("Branco", 2500)]
+    settings = Settings(google_sheets_enabled=False, mercado_cache_ttl_seconds=60)
+    cache = StoreCatalogCache(
+        FakeMercadoClient(quoted), settings, cache_path=tmp_path / "inventory.json"
+    )
+    cache.items = quoted
+    cache.last_refresh = time.time()
+    quote = _format_available_products(await cache.list_available_products())
+    assert f"Preto - 128 GB - SEMINOVO - {quantity} unidades" in quote
+    cache.items = [*quoted, item("Azul", 2550)]
+    agent = AgentService(cache, FAQStore(settings.faq_file), settings, offline=True)
+    decision = await agent.respond(
+        "Tenho 2000 no Pix e quero parcelar o resto em 12x",
+        history=[
+            {"role": "user", "content": "Quais iPhones 13 vocês têm?"},
+            {"role": "assistant", "content": quote},
+        ],
+    )
+    assert not decision.handoff
+    assert "Preto" in decision.reply, decision.reply
+    assert "Branco" in decision.reply
+    assert "saldo de R$ 450,00 em 12x" in decision.reply
+    assert "Azul" not in decision.reply
+    assert "R$ 2.550,00" not in decision.reply
