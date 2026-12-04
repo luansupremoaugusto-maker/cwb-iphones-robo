@@ -4670,6 +4670,54 @@ async def test_available_target_before_detailed_iphone_offer_sends_catalog_and_f
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("has_requested_capacity", [True, False])
+async def test_quoted_trade_in_preserves_target_capacity(tmp_path, has_requested_capacity):
+    settings = Settings(openai_api_key=None, faq_path=str(tmp_path / "faq.yaml"))
+    cache = StoreCatalogCache(object(), settings, cache_path=tmp_path / "inventory.json")
+    capacities = (128, 256) if has_requested_capacity else (128,)
+    cache.items = [
+        InventoryItem(
+            external_id=f"iphone-16-{capacity}",
+            name="iPhone 16",
+            category="Celular",
+            capacity=f"{capacity} GB",
+            condition="SEMINOVO",
+            availability="Disponível para venda",
+            quantity=1,
+            price_brl=3990,
+            battery_health=92,
+            source="mercado_phone",
+            search_text=f"iphone 16 {capacity} gb seminovo",
+        )
+        for capacity in capacities
+    ]
+    cache.last_refresh = time.time()
+    service = AgentService(cache, FAQStore(settings.faq_file), settings, offline=True)
+    text = (
+        "Boa noite ,pega por quanto o iPhone 12pro Max 128 bateria 76% nunca "
+        "aberto cor branco ,impecável,na troca de um iPhone 16 256"
+    )
+
+    decision = await service.respond(text)
+
+    assert decision.reply.endswith(TRADE_IN_FORM)
+    assert "iPhone 16" in decision.reply
+    assert "256GB" in decision.reply.replace(" ", "")
+    assert "Lista completa" not in decision.reply
+    assert ("não localizei" in decision.reply.lower()) is not has_requested_capacity
+    assert decision.product_references == (
+        ["iphone-16-256"] if has_requested_capacity else []
+    )
+    assert decision.handoff is False
+
+
+def test_valuation_trade_target_respects_explicit_exchange_negation():
+    text = "Pega por quanto o meu iPhone 12? Não quero usar na troca de um iPhone 16."
+
+    assert trade_in_catalog_target(text) is None
+
+
+@pytest.mark.asyncio
 async def test_question_about_evaluation_fields_resends_form_in_trade_in_context(tmp_path):
     settings = Settings(openai_api_key=None, faq_path=str(tmp_path / "faq.yaml"))
     service = AgentService(
