@@ -111,7 +111,7 @@ _NON_APPLE_RE = re.compile(
 )
 
 _NEGATION_RE = re.compile(
-    r"\b(?:nao|nunca(?!\s+foi\s+abert[oa]\b)|jamais|sem|nenhum|nenhuma)\b.{0,35}\b"
+    r"\b(?:nao|nunca(?!\s+(?:foi\s+)?abert[oa]\b)|jamais|sem|nenhum|nenhuma)\b.{0,35}\b"
     r"(?:(?:troca|trocar|troco)(?!\s+(?:de\s+)?(?:pecas?|tela|bateria|"
     r"display|vidro|conector|camera|carcaca|microfone|alto\s+falante|"
     r"chip|flex|placa|componentes?))|vender|venda|vende-l[oa]s?|trade[- ]?in)\b",
@@ -522,6 +522,18 @@ _IMPLICIT_MODEL_EXCHANGE_RE = re.compile(
     re.IGNORECASE,
 )
 _TRADE_UP_MODEL = r"\d{1,2}(?:\s*(?:pro\s*max|pro|max|plus|mini|air)|e|se)?"
+_VALUED_IPHONE_TRADE_TARGET_RE = re.compile(
+    r"\b(?:peg(?:a|am)\s+por\s+quanto|quanto\s+(?:voc[eê]s?\s+)?peg(?:a|am))\s+"
+    rf"(?:(?:o|um|meu)\s+)?iphone\s*{_TRADE_UP_MODEL}\b"
+    r"[^\n?]{0,160}?\bna\s+troca\s+(?:de|por)\s+"
+    rf"(?:(?:um|o)\s+)?iphone\s*(?P<target_model>{_TRADE_UP_MODEL})\b",
+    re.IGNORECASE,
+)
+_BARE_TRADE_TARGET_STORAGE_RE = re.compile(
+    r"^(?P<capacity>64|128|256|512|1024|2048)(?=\s|[,.!?]|$)"
+    r"(?!\s*(?:[gt]\b|gb\b|tb\b|%))",
+    re.IGNORECASE,
+)
 _EXPLICIT_OWNED_IPHONE_TRADE_TARGET_RE = re.compile(
     r"\btrocar\s+(?:(?:o|a)\s+)?(?:meu|minha)\s+(?:iphone\s*)"
     rf"(?P<owned_model>{_TRADE_UP_MODEL}).{{0,24}}?\b(?:por|para|pra)\s+"
@@ -705,7 +717,8 @@ def trade_in_catalog_target(
     if _NEGATION_RE.search(normalized):
         return None
     raw_text = text or ""
-    match = _EXPLICIT_OWNED_IPHONE_TRADE_TARGET_RE.search(raw_text)
+    valued_trade = _VALUED_IPHONE_TRADE_TARGET_RE.search(raw_text)
+    match = _EXPLICIT_OWNED_IPHONE_TRADE_TARGET_RE.search(raw_text) or valued_trade
     upgrade = _OWNED_IPHONE_UPGRADE_TARGET_RE.search(raw_text) if not match else None
     if upgrade and not _NON_APPLE_RE.search(normalized):
         previous_user = _normalize(next(
@@ -731,6 +744,8 @@ def trade_in_catalog_target(
         if target_line_end < 0:
             target_line_end = len(raw_text)
         details = raw_text[match.end("target_model") : target_line_end].strip()
+        if match is valued_trade:
+            details = _BARE_TRADE_TARGET_STORAGE_RE.sub(r"\g<capacity> GB", details)
         return " ".join(part for part in (f"iPhone {model}", details) if part)
 
     match = _TARGET_FIRST_AVAILABLE_TRADE_IN_RE.search(normalized)

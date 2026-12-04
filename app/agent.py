@@ -2904,7 +2904,7 @@ class AgentService:
         form_already_sent: bool = False,
     ) -> AgentDecision:
         catalog_decision = await self._try_product_availability(
-            catalog_request, report_unavailable_models=True
+            catalog_request, report_unavailable_models=True, offer_other_models=False
         )
         catalog_reply = (
             catalog_decision.reply.strip()
