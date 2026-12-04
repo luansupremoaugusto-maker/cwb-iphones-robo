@@ -451,3 +451,81 @@ async def test_pix_entry_compares_all_available_units_before_customer_selects(tm
         assert f"{count or 18}x de {format_brl(expected['valor_parcela_brl'])}" in option
     assert "R$ 4.200,00" not in decision.reply
     assert not decision.image_urls
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("separator", [" | ", " / ", ", "])
+@pytest.mark.parametrize("compare_conditions", [False, True])
+async def test_pix_entry_keeps_quoted_sealed_colors_across_separators(
+    tmp_path, separator, compare_conditions
+):
+    name = "iPhone 17 Pro"
+    used = InventoryItem(
+        external_id="mercado:used-17-pro",
+        name=name,
+        capacity="256 GB",
+        condition="seminovo",
+        color="Prateado",
+        battery_health=94,
+        price_brl=6200,
+        availability="Disponível para venda",
+        quantity=1,
+        source="mercado_phone",
+        category="Celular",
+        search_text="iphone 17 pro 256 gb prateado seminovo",
+    )
+    sealed = FakeSealedCache()
+    options = ["Laranja-cósmico", "Azul-intenso", "Prateado"]
+    quoted_item = product().model_copy(update={
+        "name": name,
+        "external_id": "sheet:17-pro-quoted",
+        "colors": separator.join(options),
+        "price_brl": 7700,
+        "search_text": "iphone 17 pro 256 gb novo lacrado laranja cosmico azul intenso prateado",
+    })
+    sealed.items = [quoted_item]
+    settings = Settings(google_sheets_enabled=True, mercado_cache_ttl_seconds=60)
+    cache = StoreCatalogCache(
+        FakeMercadoClient([used]), settings, cache_path=tmp_path / "inventory.json",
+        sealed_cache=sealed,
+    )
+    cache.items = [used]
+    cache.last_refresh = time.time()
+    agent = AgentService(cache, FAQStore(settings.faq_file), settings, offline=True)
+    question = "Quais os valores do iPhone 17 Pro"
+    if compare_conditions:
+        question += " novo lacrado e seminovo"
+    question += "?"
+    quote = await agent.respond(question)
+    assert separator.join(options) in quote.reply
+    assert "R$ 7.700,00" in quote.reply
+    assert "R$ 6.200,00" in quote.reply
+    # The sheet is refreshed between the quote and the follow-up. There is
+    # still an intersection, but the order and punctuation are different.
+    sealed.items = [
+        quoted_item.model_copy(update={"colors": "Prateado | Azul intenso"}),
+        quoted_item.model_copy(update={
+            "external_id": "sheet:17-pro-unquoted",
+            "colors": "Azul | Branco",
+            "price_brl": 8100,
+        }),
+    ]
+    history = [
+        {"role": "user", "content": question},
+        {"role": "assistant", "content": quote.reply},
+    ]
+    decision = await agent.respond(
+        "Tenho 2000 no Pix e quero parcelar o resto em 12x", history=history
+    )
+
+    assert not decision.handoff
+    assert "R$ 2.000,00 no Pix" in decision.reply
+    assert "R$ 6.200,00" in decision.reply
+    sealed_line = next(
+        (line for line in decision.reply.splitlines() if "R$ 7.700,00" in line), ""
+    )
+    assert "por encomenda" in sealed_line, decision.reply
+    assert "Prateado" in sealed_line and "Azul intenso" in sealed_line
+    assert "Laranja" not in sealed_line
+    assert "saldo de R$ 5.700,00 em 12x" in sealed_line
+    assert "R$ 8.100,00" not in decision.reply

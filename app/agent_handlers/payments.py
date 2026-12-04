@@ -11,6 +11,7 @@ from app.agent import (
     PAYMENT_METHODS_REPLY,
     PAYMENT_ONLY_CREDIT_REPLY,
     _cash_price_quotes_from_history,
+    _catalog_color_key,
     _catalog_battery_unit_selection_query,
     _catalog_families,
     _catalog_price_unit_selection_query,
@@ -1008,6 +1009,25 @@ async def _try_full_installment_table(
         confidence="high",
     )
 
+def _entry_quote_colors(option: str) -> set[str] | None:
+    """Read the color field, not incidental color words elsewhere in the quote."""
+    fields = re.split(r"\s+[—–-]\s+", option)
+    if len(fields) >= 4:
+        # Availability prints color before capacity; the entry reply reverses them.
+        if _requested_capacity_keys(fields[2]):
+            field = fields[1]
+        elif _requested_capacity_keys(fields[1]):
+            field = fields[2]
+        else:
+            return None
+        return {
+            _catalog_color_key(part)
+            for part in re.split(r"[|/;,]", field)
+            if _catalog_color_key(part)
+        }
+    return None
+
+
 async def _compare_entry_on_quoted_units(
     cache: Any, query: str, text: str, entry_amount: float
 ) -> AgentDecision | None:
@@ -1033,7 +1053,9 @@ async def _compare_entry_on_quoted_units(
 
     catalog = await list_products()
     count = _requested_installments(text) or 18
-    normalized_options = [_normalize(option) for _, option, _ in options]
+    normalized_options = [
+        (_normalize(option), _entry_quote_colors(label)) for _, option, label in options
+    ]
     lines: list[str] = []
     has_balance = False
     for group in ("seminovos", "lacrados_pronta_entrega", "lacrados"):
@@ -1041,19 +1063,39 @@ async def _compare_entry_on_quoted_units(
             if _requested_iphone_model_keys(unit["nome"]) != models:
                 continue
             capacity = unit.get("capacidade") or ""
-            color = unit.get("cor") or " / ".join(unit.get("cores") or [])
+            raw_color = unit.get("cor") or " / ".join(unit.get("cores") or [])
+            colors = [part.strip() for part in re.split(r"[|/;,]", raw_color) if part.strip()]
             condition = unit["condicao"]
             battery = unit.get("saude_bateria")
             capacity_keys = _requested_capacity_keys(capacity)
-            if not any(
-                _requested_capacity_keys(option) == capacity_keys
-                and (not color or _normalize(color) in option)
-                and _requested_battery_health(option) in (None, battery)
-                and (not _has_seminovo_reference(option) or group == "seminovos")
-                and (not _has_explicit_sealed_condition(option) or group != "seminovos")
-                for option in normalized_options
-            ):
+            matched_colors: set[str] = set()
+            matched = False
+            for option, quoted_colors in normalized_options:
+                if (
+                    _requested_capacity_keys(option) != capacity_keys
+                    or _requested_battery_health(option) not in (None, battery)
+                    or (_has_seminovo_reference(option) and group != "seminovos")
+                    or (_has_explicit_sealed_condition(option) and group == "seminovos")
+                ):
+                    continue
+                if quoted_colors is None:
+                    # Some older offers were prose rather than structured rows.
+                    normalized_option = _catalog_color_key(option)
+                    quoted_colors = {
+                        key
+                        for color in colors
+                        if (key := _catalog_color_key(color))
+                        and re.search(rf"(?<!\w){re.escape(key)}(?!\w)", normalized_option)
+                    }
+                shared = {
+                    color for color in colors if _catalog_color_key(color) in quoted_colors
+                }
+                if shared or not colors:
+                    matched = True
+                    matched_colors.update(shared)
+            if not matched:
                 continue
+            color = " / ".join(dict.fromkeys(c for c in colors if c in matched_colors))
             prices = unit.get("precos_brl") or []
             if not prices:
                 continue
