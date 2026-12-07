@@ -48,13 +48,20 @@ async def test_handoff_pause_and_authorized_resume_commands():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("interruption", ["Quero conversar com o vendedor", "Obrigado"])
-async def test_photo_batch_checks_for_new_seller_request(monkeypatch, interruption):
+@pytest.mark.parametrize(
+    ("followup_text", "should_stop"),
+    [
+        ("Quero conversar com o vendedor", True),
+        ("Obrigado", False),
+        ("Não quero conversar com o vendedor", False),
+    ],
+)
+async def test_photo_batch_checks_for_new_seller_request(monkeypatch, followup_text, should_stop):
     settings = Settings(database_url="sqlite:///:memory:", outbound_mode="disabled")
     runtime = build_runtime(settings, offline=True)
     customer = "5541999998888"
     first = {"messageId": "photos", "phone": customer, "text": {"message": "Tem foto?"}}
-    followup = {"messageId": "followup", "phone": customer, "text": {"message": interruption}}
+    followup = {"messageId": "followup", "phone": customer, "text": {"message": followup_text}}
     photos = ["https://example.com/first.jpg", "https://example.com/second.jpg"]
     agent = runtime.processor.agent
     real_respond = agent.respond
@@ -76,7 +83,7 @@ async def test_photo_batch_checks_for_new_seller_request(monkeypatch, interrupti
     try:
         runtime.repository.register_inbound_event(normalize_received_callback(first).event_id, first)
         await runtime.processor.process_payload(first)
-        if interruption.startswith("Quero"):
+        if should_stop:
             assert sent == photos[:1]
             await runtime.processor.process_payload(followup)
             assert runtime.repository.get_conversation(customer).status == "human_pending"
