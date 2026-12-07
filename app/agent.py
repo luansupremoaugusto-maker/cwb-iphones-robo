@@ -3857,7 +3857,7 @@ class AgentService:
             if installment_budget_decision is not None:
                 return protect_customer_decision(installment_budget_decision)
 
-        entry_installment_decision = await self._try_entry_installment(text, history)
+        entry_installment_decision = await self._try_entry_installment(text, quote_history)
         if entry_installment_decision is not None:
             return protect_customer_decision(entry_installment_decision)
 

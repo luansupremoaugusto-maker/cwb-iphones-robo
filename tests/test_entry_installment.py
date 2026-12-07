@@ -575,3 +575,64 @@ async def test_pix_entry_keeps_grouped_color_without_adding_unquoted_color(tmp_p
     assert "saldo de R$ 450,00 em 12x" in decision.reply
     assert "Azul" not in decision.reply
     assert "R$ 2.550,00" not in decision.reply
+
+@pytest.mark.asyncio
+async def test_half_pix_and_credit_uses_only_card_balance_after_service_followup(tmp_path):
+    item = InventoryItem(
+        external_id="mercado:iphone-15-plus",
+        name="iPhone 15 Plus",
+        capacity="128 GB",
+        color="Preto",
+        battery_health=93,
+        price_brl=2840.0,
+        condition="seminovo",
+        quantity=1,
+        availability="Disponível para venda",
+        source="mercado_phone",
+        category="Celular",
+        search_text="iphone 15 plus preto 128 gb seminovo",
+    )
+    settings = Settings(google_sheets_enabled=False)
+    cache = StoreCatalogCache(
+        FakeMercadoClient([item]), settings, cache_path=tmp_path / "inventory.json"
+    )
+    agent = AgentService(cache, FAQStore(settings.faq_file), settings, offline=True)
+    history = [
+        {"role": "user", "content": "Vi o anúncio de um 15 plus preto. Queria mais informações"},
+        {
+            "role": "assistant",
+            "content": "Temos o iPhone 15 Plus preto seminovo, 128GB, com 93% de saúde da bateria, "
+            "por R$ 2.840. Está disponível para venda. O que gostaria de saber sobre ele?",
+        },
+        {"role": "user", "content": "Ele teve alguma peça trocada já?"},
+        {"role": "assistant", "content": "Vou encaminhar sua dúvida para um atendente confirmar."},
+        {"role": "assistant", "content": "Todas as peças originais. Tudo funcionando perfeitamente."},
+        {"role": "assistant", "content": "Gostaria de marcar para pegar ele ainda hoje?"},
+    ]
+    for message in (
+        "O valor de 2840,00 é para pagamento a vista apenas?\n"
+        "Se for metade Pix e metade no cartão, fica o mesmo valor?",
+        "Seria metade no cartão de crédito e metade no Pix. Aí ele fica o valor do parcelado? 3514,00",
+    ):
+        decision = await agent.respond(message, history=history)
+        assert not decision.handoff
+        assert "iPhone 15 Plus" in decision.reply
+        assert "R$ 2.840,00" in decision.reply
+        assert "Entrada no PIX: R$ 1.420,00" in decision.reply
+        assert "Saldo no cartão antes dos juros: R$ 1.420,00" in decision.reply
+        assert "R$ 3.514,00" not in decision.reply
+        rows = [line for line in decision.reply.splitlines() if " (total com PIX " in line]
+        assert [line.split("x de ", 1)[0] for line in rows] == [
+            str(count) for count in range(1, 19)
+        ]
+        assert rows[-1] == "18x de R$ 97,63 (total com PIX R$ 3.177,43)"
+        history.extend([
+            {"role": "user", "content": message},
+            {"role": "assistant", "content": decision.reply},
+        ])
+
+    debit = await agent.respond("Posso pagar metade no Pix e metade no cartão de débito?", history=history)
+    assert "Saldo no cartão antes dos juros" not in debit.reply
+
+    no_product = await agent.respond("Se eu pagar 50% no Pix e 50% no cartão de crédito?")
+    assert "Qual aparelho você quer simular?" in no_product.reply
