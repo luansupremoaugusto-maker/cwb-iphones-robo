@@ -125,11 +125,16 @@ def _has_pickup_reference(normalized: str) -> bool:
     )
 
 
+_IMMEDIATE_PICKUP_TIME_RE = re.compile(r"\b(?:agora(?:\s+mesmo)?|ja\s+ja|nesse\s+momento)\b")
+
+
 def _is_same_day_pickup_request(text: str) -> bool:
     return bool(
         re.search(
             r"(?:^|[.!?]\s*|(?<!nao )(?<!n )\b(?:tem\s+como|da\s+(?:pra|para)|posso|consigo)\s+)"
-            r"(?:ir\s+)?(?:pegar|buscar|retirar)\s+(?:ainda\s+)?(?:hoje|hj)\b",
+            r"(?:ir\s+)?(?:pegar|buscar|retirar)\s+"
+            r"(?:(?:o\s+aparelho|esse\s+aparelho|ele)\s+)?(?:ainda\s+)?"
+            r"(?:hoje|hj|agora|ja\s+ja|nesse\s+momento)\b",
             _normalize(text),
         )
     )
@@ -489,7 +494,15 @@ def _pickup_schedule_reply(faq: FAQStore, text: str) -> str:
     if _is_same_day_pickup_request(text) and day_key is None:
         current = _store_now()
         if not _is_business_weekday(current) or current.hour >= 18:
-            return f"Hoje não dá para retirar, pois o escritório está fechado. {hours} {pickup}"
+            return (
+                f"Hoje não dá para retirar, pois o escritório está fechado. {hours} "
+                "Podemos combinar a retirada no próximo dia útil. Qual horário fica melhor?"
+            )
+        if current.hour < 9 and _IMMEDIATE_PICKUP_TIME_RE.search(normalized):
+            return (
+                "Agora ainda não dá para retirar: o escritório abre às 09:00. "
+                "Qual horário entre 09:00 e 18:00 fica melhor para agendar?"
+            )
         time_reference = _extract_time_reference(text)
         if time_reference is not None and not 9 * 60 <= time_reference[0] < 18 * 60:
             return (

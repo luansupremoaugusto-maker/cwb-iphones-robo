@@ -989,6 +989,33 @@ async def _try_product_availability(
     report_unavailable_models: bool = False,
     offer_other_models: bool = True,
 ) -> AgentDecision | None:
+    # 265 GB is a common transposition of 256 GB in iPhone requests.
+    # Restrict correction to explicit storage units and identifiable models.
+    storage_typo = re.compile(r"\b265\s*gb\b", re.IGNORECASE)
+
+    def repair_iphone_storage(message: str) -> str:
+        return storage_typo.sub("256 GB", message) if _requested_iphone_model_keys(message) else message
+
+    repaired_text = repair_iphone_storage(text)
+    corrected_storage = repaired_text != text
+    text = repaired_text
+    if history:
+        latest_assistant = max(
+            (i for i, entry in enumerate(history) if entry.get("role") == "assistant"),
+            default=-1,
+        )
+        history = list(history)
+        for index in range(latest_assistant + 1, len(history)):
+            entry = history[index]
+            if entry.get("role") != "user":
+                continue
+            original = entry.get("content", "")
+            repaired = repair_iphone_storage(original)
+            if repaired != original:
+                history[index] = {**entry, "content": repaired}
+                corrected_storage = True
+    report_unavailable_models = report_unavailable_models or corrected_storage
+    offer_other_models = offer_other_models and not corrected_storage
     battery_unit_selection_query = _catalog_battery_unit_selection_query(
         text,
         history,
@@ -1881,9 +1908,10 @@ async def _try_product_availability(
                 for number, variant in requested_models
             )
             condition_detail = " nessa condição" if condition_selection_query else ""
+            storage_detail = " de 256 GB" if corrected_storage else ""
             return AgentDecision(
                 reply=(
-                    f"No momento, não localizei disponibilidade para {models}{condition_detail}. "
+                    f"No momento, não localizei disponibilidade para {models}{storage_detail}{condition_detail}. "
                     "Quer que eu consulte outras opções?"
                 ),
                 confidence="medium",
@@ -2420,6 +2448,8 @@ async def _try_product_availability(
                 f"\n\nAinda não consegui confirmar {requested_quantity} aparelhos para pronta entrega. "
                 "Você aceita opções por encomenda?"
             )
+    if corrected_storage and selected:
+        reply = "Considerei 256 GB para a capacidade informada como 265 GB.\n\n" + reply
     references = [str(getattr(item, "external_id", "")) for item in selected]
     return AgentDecision(
         reply=reply,
