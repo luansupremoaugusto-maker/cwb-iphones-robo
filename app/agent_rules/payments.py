@@ -1156,11 +1156,14 @@ _QUOTED_OPTION_PRICE = re.compile(
 )
 
 
-def _quoted_iphone_options(offer: str) -> list[tuple[float, str, str]]:
+def _quoted_iphone_options(
+    offer: str, *, require_capacity: bool = True,
+) -> list[tuple[float, str, str]]:
     """Read separately priced units from the latest structured catalog quote."""
     options: list[tuple[float, str, str]] = []
     model_heading = ""
     used_heading = False
+    sealed_heading = False
     for line in offer.splitlines():
         line = line.strip()
         normalized = _normalize(line)
@@ -1170,6 +1173,7 @@ def _quoted_iphone_options(offer: str) -> list[tuple[float, str, str]]:
         if not price:
             if _has_seminovo_reference(normalized) or _has_explicit_sealed_condition(normalized):
                 used_heading = _has_seminovo_reference(normalized)
+                sealed_heading = _has_explicit_sealed_condition(normalized)
                 model_heading = ""
             elif _requested_iphone_model_keys(line) and not _requested_capacity_keys(line):
                 model_heading = line
@@ -1184,7 +1188,9 @@ def _quoted_iphone_options(offer: str) -> list[tuple[float, str, str]]:
             # The quantity later in a grouped row can look like a bare model.
             # Keep the actual model heading separate from the color field.
             label = f"{model_heading} — {label}"
-        if len(_requested_iphone_model_keys(label)) != 1 or len(_requested_capacity_keys(label)) != 1:
+        if len(_requested_iphone_model_keys(label)) != 1:
+            continue
+        if require_capacity and len(_requested_capacity_keys(label)) != 1:
             continue
         amount = _parse_brl_amount(price.group("amount"))
         if amount is None:
@@ -1192,6 +1198,8 @@ def _quoted_iphone_options(offer: str) -> list[tuple[float, str, str]]:
         query = f"{label} R$ {price.group('amount')}"
         if used_heading and not _has_explicit_sealed_condition(_normalize(label)):
             query += " seminovo"
+        if not require_capacity and sealed_heading and not _has_seminovo_reference(_normalize(label)):
+            query += " lacrado"
         options.append((amount, query, label))
     return list(dict.fromkeys(options))
 

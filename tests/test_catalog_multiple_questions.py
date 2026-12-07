@@ -150,3 +150,38 @@ async def test_combined_policies_use_condition_of_selected_model(tmp_path, capac
     assert warranty in reply and charger in reply
     assert ("90 dias" in reply) != ("1 ano" in reply)
     assert ("cabo e fonte" in reply) != ("cabo original" in reply)
+
+
+@pytest.mark.asyncio
+async def test_selected_model_keeps_both_policies_when_one_offer_has_no_capacity(tmp_path):
+    response = await agent_for(tmp_path).respond(
+        "Qual a garantia do iPhone 14 Pro? Tem carregador?",
+        history=quote(
+            "• iPhone 14 Pro — 128 GB — SEMINOVO — R$ 2.900,00\n"
+            "• iPhone 14 Pro — capacidade não informada — LACRADO — R$ 3.900,00"
+        ),
+    )
+    reply = response.reply.lower()
+    assert "90 dias" in reply and "1 ano" in reply
+    assert "cabo e fonte" in reply and "cabo original" in reply
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("model", "warranty", "charger"),
+    [("13 Pro", "90 dias", "cabo e fonte"), ("15 Pro", "1 ano", "cabo original")],
+)
+async def test_selected_model_inherits_its_section_condition(tmp_path, model, warranty, charger):
+    response = await agent_for(tmp_path).respond(
+        f"Qual a garantia do iPhone {model}? Tem carregador?",
+        history=quote(
+            "Seminovos disponíveis:\n"
+            "• iPhone 13 Pro — 128 GB — R$ 2.200,00\n"
+            "Lacrados disponíveis:\n"
+            "• iPhone 15 Pro — capacidade não informada — R$ 5.000,00"
+        ),
+    )
+    reply = response.reply.lower()
+    assert warranty in reply and charger in reply
+    assert ("90 dias" in reply) != ("1 ano" in reply)
+    assert ("cabo e fonte" in reply) != ("cabo original" in reply)
