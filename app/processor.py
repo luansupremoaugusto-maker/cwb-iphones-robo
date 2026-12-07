@@ -412,18 +412,12 @@ class MessageProcessor:
             )
             return
 
-        greeting_reply = None
         if business_greeted and all(
             incoming.kind == "text" and standalone_greeting(incoming.text or "")
             for incoming in incoming_messages
         ):
-            # The native welcome is not a human reply. Give the customer a
-            # useful next step instead of repeating "Como podemos ajudar?".
-            salutation = standalone_greeting(last.text or "") or "olá"
-            greeting_reply = (
-                f"{salutation.capitalize()}! 😊 Se estiver procurando um aparelho, "
-                "me diga o modelo e eu confiro o estoque e o preço pra você."
-            )
+            # The native welcome has already answered this greeting.
+            return
 
         text_parts: list[str] = []
         image_descriptions: list[str] = []
@@ -497,14 +491,10 @@ class MessageProcessor:
 
         combined_image_description = "\n".join(image_descriptions).strip() or None
         try:
-            decision = (
-                AgentDecision(reply=greeting_reply, confidence="high")
-                if greeting_reply is not None
-                else await self.agent.respond(
-                    combined_text,
-                    history=previous_history,
-                    image_description=combined_image_description,
-                )
+            decision = await self.agent.respond(
+                combined_text,
+                history=previous_history,
+                image_description=combined_image_description,
             )
         except Exception as exc:
             self.repository.audit(
@@ -545,12 +535,18 @@ class MessageProcessor:
         if decision.handoff:
             reason = decision.handoff_reason or "Atendimento humano solicitado"
             if self.repository.claim_human_handoff(phone, reason):
+                handoff_history = previous_history
+                if combined_image_description:
+                    handoff_history = [
+                        *previous_history,
+                        {"role": "user", "content": combined_image_description},
+                    ]
                 await self._notify_admins(
                     phone,
                     reason,
                     combined_text[:900],
                     chat_name=first.chat_name,
-                    history=previous_history,
+                    history=handoff_history,
                 )
             else:
                 self.repository.audit(

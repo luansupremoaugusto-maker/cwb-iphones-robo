@@ -24,6 +24,7 @@ from app.agent import (
     _requested_iphone_model_keys,
     math,
     re,
+    standalone_greeting,
 )
 
 def _is_image_history_entry(content: str) -> bool:
@@ -620,6 +621,20 @@ def _is_accessory_catalog_request(text: str) -> bool:
             normalized,
         )
     )
+
+def _is_original_box_question(text: str) -> bool:
+    question = " ".join(
+        line for line in text.splitlines() if not standalone_greeting(line)
+    )
+    return bool(
+        re.fullmatch(
+            r"(?:(?:esse|este|o) (?:aparelho|celular|iphone) )?"
+            r"(?:vem com|acompanha|possui|tem) (?:a )?caixa original"
+            r"(?: (?:e|com) (?:os )?acessorios)?[.!?]*",
+            _normalize(question),
+        )
+    )
+
 
 def _is_accessory_inclusion_question(text: str) -> bool:
     normalized = _normalize(text)

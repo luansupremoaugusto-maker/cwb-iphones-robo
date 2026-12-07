@@ -2943,6 +2943,16 @@ class AgentService:
         if history and history[-1].get("whatsapp_quote") == "true":
             quoted_offer = history[-1]
             history = history[:-1]
+        if _is_original_box_question(text):
+            return AgentDecision(
+                reply=(
+                    "Vou pedir para um atendente confirmar se esse aparelho "
+                    "acompanha a caixa original e quais acessórios vêm com ele."
+                ),
+                handoff=True,
+                handoff_reason="Confirmar caixa original e acessórios da unidade anunciada",
+                confidence="high",
+            )
         if not image_description:
             normalized_text = _normalize(text)
             if re.search(
@@ -5084,6 +5094,7 @@ from .agent_rules.catalog_intents import (
     _has_requested_catalog_color,
     _is_accessory_catalog_request,
     _is_accessory_inclusion_question,
+    _is_original_box_question,
     _is_affirmative_first_iphone_statement,
     _is_all_iphone_17_line_request,
     _is_available_list_request,
