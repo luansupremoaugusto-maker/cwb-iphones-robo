@@ -1279,6 +1279,21 @@ class Repository:
             for event in unindexed_events
         )
 
+    def inbound_payloads_after(self, phone: str, event_id: str, fallback: datetime) -> list[dict]:
+        target_phones = set(phone_variants(phone)) or {normalize_phone(phone)}
+        with Session(self.engine) as session:
+            received_at = (
+                select(InboundEventRecord.received_at)
+                .where(InboundEventRecord.external_id == event_id)
+                .scalar_subquery()
+            )
+            return list(session.scalars(
+                select(InboundEventRecord.payload).where(
+                    InboundEventRecord.phone.in_(target_phones),
+                    InboundEventRecord.received_at >= func.coalesce(received_at, _utc_datetime(fallback)),
+                )
+            ))
+
     def claim_recovery_send(
         self,
         phone: str,

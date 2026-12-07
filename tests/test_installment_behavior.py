@@ -85,6 +85,91 @@ def build_cache(tmp_path):
     return cache, settings
 
 
+@pytest.mark.asyncio
+async def test_payment_followups_after_mixed_iphone_offer_and_model_change(tmp_path):
+    cache, settings = build_cache(tmp_path)
+    cache.items = [
+        InventoryItem(
+            external_id=product_id, name=name, category="Celular", capacity=capacity,
+            color=color, condition="seminovo", availability="Disponível", quantity=1,
+            price_brl=price, battery_health=battery, source="mercado_phone",
+            search_text=f"{name} {color} {capacity} seminovo",
+            photo_urls=["https://example.com/iphone15.jpg"] if product_id == "15-azul" else [],
+        )
+        for product_id, name, capacity, color, price, battery in [
+            ("16-preto", "IPHONE 16", "128 GB", "Preto", 3700, 88),
+            ("16-branco", "IPHONE 16", "512 GB", "Branco", 4220, 91),
+            ("15-azul", "IPHONE 15", "128 GB", "Azul", 2930, 94),
+        ]
+    ]
+    cache.sealed_cache.items = [
+        InventoryItem(
+            external_id="sheet:16", name="iPhone 16", capacity="128 GB",
+            price_brl=5000, condition="novo lacrado", source="google_sheets",
+            color="Azul Ultramarino | Verde-acinzentado | Rosa | Branco | Preto",
+        ),
+    ]
+    agent = AgentService(cache, FAQStore(settings.faq_file), settings, offline=True)
+    history = []
+
+    async def turn(text):
+        decision = await agent.respond(text, history=history[-12:])
+        history.extend([
+            {"role": "user", "content": text},
+            {"role": "assistant", "content": decision.reply},
+        ])
+        return decision
+
+    offer = await turn("Oie tudo bem queria saber se vc tem o iPhone 16")
+    assert "SEMINOVO" in offer.reply and "Azul Ultramarino" in offer.reply
+    installment = await turn("Faz em quantas vezes\nO novo azul")
+    assert "na cor azul por encomenda, com prazo de 1 semana" in installment.reply
+    assert "Preço à vista: R$ 5.000,00" in installment.reply
+    assert [line.split("x de")[0] for line in installment.reply.splitlines() if "x de R$" in line] == [
+        str(count) for count in range(1, 19)
+    ]
+    assert "512" not in installment.reply
+
+    original_sealed = cache.sealed_cache.items[0]
+    cache.sealed_cache.items[0] = original_sealed.model_copy(update={"color": "Preto"})
+    unavailable = await agent.respond("Faz em quantas vezes\nO novo azul", history=history[:2])
+    assert "Não localizei" in unavailable.reply
+    assert "18x de" not in unavailable.reply
+    cache.sealed_cache.items[0] = original_sealed
+
+    history.extend([
+        {"role": "user", "content": "O iPhone 16 branco"},
+        {"role": "assistant", "content": installment.reply.replace("cor azul", "cor branca")},
+        {"role": "user", "content": "Tendi"},
+        {"role": "assistant", "content": "Isso 😊 Se tiver qualquer dúvida, estou à disposição!"},
+    ])
+    for message in (
+        "É pq não tenho carro de crédito nesse valor",
+        "É pq não tenho cartão de crédito nesse valor no celular",
+    ):
+        objection = await turn(message)
+        assert "entrada no Pix" in objection.reply
+        assert "dividir o pagamento entre cartões" in objection.reply
+        assert "Encontrei" not in objection.reply
+
+    iphone15 = await turn("E vc tem o iPhone 15")
+    assert "Azul" in iphone15.reply and "R$ 2.930,00" in iphone15.reply
+    assert "branco" not in iphone15.reply.lower()
+    photo = await turn("Tem foto")
+    assert photo.product_references == ["15-azul"]
+    assert photo.image_urls == ["https://example.com/iphone15.jpg"]
+    history.extend([
+        {"role": "user", "content": "Quantos que tá ele"},
+        {"role": "assistant", "content": "Esse iPhone 15 seminovo, azul, 128 GB está por R$ 2.930,00 😊"},
+    ])
+    pix = await turn("Faz pagando por mês no pix todo dia 15")
+    assert "O Pix é à vista" in pix.reply
+    assert "18x" in pix.reply
+    assert not pix.image_urls and not pix.product_references
+    seller = await turn("Quero conversar com o vendedor")
+    assert seller.handoff and not seller.image_urls
+
+
 @pytest.mark.parametrize("catalog_note", ["", "\nEncontrei no catálogo apenas em 18x."])
 @pytest.mark.asyncio
 async def test_send_installment_simulation_for_sealed_iphone_in_fewer_payments(

@@ -344,7 +344,15 @@ def _is_explicit_human_request(text: str) -> bool:
         re.search(r"\b(?:atendente|humano|pessoa|reclamacao)\b", normalized)
         or "quero falar com" in normalized
         or "falar com um atendente" in normalized
+        or _is_seller_handoff_request(text)
     )
+
+def _is_seller_handoff_request(text: str) -> bool:
+    return bool(re.search(
+        r"(?<!nao )\b(?:quero|queria|gostaria de|preciso|posso)\s+(?:falar|conversar)\s+com\s+"
+        r"(?:(?:um|o|uma|a)\s+)?vendedor(?:a)?\b",
+        _normalize(text),
+    ))
 
 def _delivery_or_pickup_reply(
     faq: FAQStore,

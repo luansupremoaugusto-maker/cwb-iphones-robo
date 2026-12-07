@@ -2955,6 +2955,31 @@ class AgentService:
             )
         if not image_description:
             normalized_text = _normalize(text)
+            if _is_seller_handoff_request(text):
+                return AgentDecision(
+                    reply="Claro! Vou encaminhar seu atendimento para um vendedor.",
+                    handoff=True,
+                    handoff_reason="Cliente pediu para conversar com um vendedor",
+                    confidence="high",
+                )
+            if _is_monthly_pix_request(text):
+                return AgentDecision(
+                    reply=(
+                        "O Pix é à vista. Parcelamos somente no cartão de crédito, "
+                        "em até 18x na máquina física. Você pode dar uma entrada no Pix "
+                        "e parcelar o restante no cartão."
+                    ),
+                    confidence="high",
+                )
+            if _is_card_limit_objection(text):
+                return AgentDecision(
+                    reply=(
+                        "Entendi 😊 Você pode dividir o pagamento entre cartões de crédito "
+                        "ou dar uma entrada no Pix e parcelar o saldo no cartão, em até 18x. "
+                        "Se quiser simular com entrada, me diga quanto consegue dar no Pix."
+                    ),
+                    confidence="high",
+                )
             if re.search(
                 r"\b(?:nao quero(?: receber)? mais|pare de (?:enviar|mandar)|"
                 r"nao (?:precisa|mande|envie)(?: (?:de|enviar|mandar))? mais) (?:fotos?|imagens?)\b",
@@ -5059,9 +5084,13 @@ def _customer_product_request_context_query(
                     break
 
     anchor_index: int | None = None
+    current_iphone_models = set(_requested_iphone_model_keys(current))
     for index, content in reversed(user_entries):
         content_families = set(_catalog_families(content))
         if current_families and content_families and not current_families.intersection(content_families):
+            break
+        history_iphone_models = set(_requested_iphone_model_keys(content))
+        if current_iphone_models and history_iphone_models and current_iphone_models.isdisjoint(history_iphone_models):
             break
         if _has_product_reference(_normalize(content)) or _extract_bare_catalog_model_reference(content):
             anchor_index = index
@@ -5164,6 +5193,7 @@ from .agent_rules.store import (
     _is_delivery_payment_question,
     _is_delivery_quote_followup,
     _is_explicit_human_request,
+    _is_seller_handoff_request,
     _is_handoff_confirmation,
     _is_physical_store_request,
     _is_pickup_schedule_request,
@@ -5224,6 +5254,7 @@ from .agent_rules.payments import (
     _is_cash_discount_question,
     _is_cash_price_question,
     _is_contextual_boleto_followup,
+    _is_card_limit_objection,
     _is_credit_only_installment_question,
     _is_full_installment_request,
     _is_generic_installment_count_question,
@@ -5236,6 +5267,7 @@ from .agent_rules.payments import (
     _is_short_interest_confirmation,
     _is_installment_selection_followup,
     _is_no_interest_installment_question,
+    _is_monthly_pix_request,
     _is_payment_link_followup,
     _is_payment_link_request,
     _is_payment_methods_question,

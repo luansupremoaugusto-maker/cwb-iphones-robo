@@ -14,6 +14,7 @@ from app.agent import (
     _MODEL_PATTERN,
     _SHORT_IPHONE_MODEL_SELECTION_RE,
     _catalog_families,
+    _catalog_color_key,
     _catalog_family,
     _customer_product_request_context_query,
     _has_explicit_sealed_condition,
@@ -38,6 +39,27 @@ from app.agent import (
     is_trade_in_request,
     re,
 )
+
+def _is_monthly_pix_request(text: str) -> bool:
+    normalized = _normalize(text)
+    return bool(
+        re.search(r"\bpix\b", normalized)
+        and (
+            re.search(r"\bparcel\w*\s+(?:no|via|pelo|por)\s+pix\b", normalized)
+            or (
+                re.search(r"\b(?:parcel\w*|pag(?:ar|ando|amento))\b", normalized)
+                and re.search(r"\b(?:por mes|todo mes|todo dia\s+\d{1,2}|mensal\w*)\b", normalized)
+            )
+        )
+    )
+
+def _is_card_limit_objection(text: str) -> bool:
+    return bool(re.search(
+        r"\b(?:nao (?:tenho|tem) (?:limite(?: suficiente| no cartao| pra isso| nesse valor)?"
+        r"(?=[,.!?]|$)|(?:cartao|carro) de credito)|"
+        r"(?:meu |o )?limite (?:e baixo|nao (?:da|chega|cobre)))\b",
+        _normalize(text),
+    ))
 
 def _is_credit_only_installment_question(text: str) -> bool:
     normalized = _normalize(text)
@@ -1412,32 +1434,53 @@ def _selected_catalog_option_context_for_installment(
     requested_models = _requested_iphone_model_keys(text)
     if len(requested_models) > 1:
         return None
+    current_condition = _installment_condition_override(text)
 
     for entry in reversed((history or [])[-8:]):
         if entry.get("role") != "assistant":
             continue
         offer = entry.get("content", "")
         models = _requested_iphone_model_keys(offer)
-        if not _has_product_reference(offer) or len(models) != 1:
+        if not _has_product_reference(_normalize(offer)):
             continue
-        if requested_models and requested_models[0] != models[0]:
-            return None
 
         option_lines = [
             re.sub(r"^\s*[-•*]\s*", "", line).strip()
             for line in offer.replace("\r", "").split("\n")
             if re.search(r"\br\s*\$", line, flags=re.IGNORECASE)
         ]
+        if not models and current_condition:
+            models = tuple(dict.fromkeys(
+                model
+                for option in option_lines
+                for model in _requested_iphone_model_keys(option)
+            ))
+        if len(models) != 1:
+            continue
+        if requested_models and requested_models[0] != models[0]:
+            return None
         if not option_lines:
             return None
 
         offer_capacities = _requested_capacity_keys(offer)
+        offer_is_used = _has_seminovo_reference(_normalize(offer))
+        offer_is_sealed = _has_explicit_sealed_condition(_normalize(offer))
+        mixed_offer = offer_is_used and offer_is_sealed
+        if mixed_offer and current_condition is None:
+            return None
+
         matching_options: list[str] = []
         for option in option_lines:
             option_colors = _requested_catalog_colors(option, [])
             option_capacities = _requested_capacity_keys(option)
             option_battery = _requested_battery_health(option)
-            if requested_colors and not set(requested_colors).intersection(option_colors):
+            if mixed_offer and _installment_condition_override(option) != current_condition:
+                continue
+            if requested_colors and not any(
+                re.search(rf"(?<!\w){re.escape(_catalog_color_key(color))}(?!\w)", _catalog_color_key(option_color))
+                for color in requested_colors
+                for option_color in option_colors
+            ):
                 continue
             if requested_capacities and requested_capacities[0] not in (
                 option_capacities or offer_capacities
@@ -1451,12 +1494,11 @@ def _selected_catalog_option_context_for_installment(
             return None
 
         option = matching_options[0]
-        offer_is_used = _has_seminovo_reference(offer)
-        offer_is_sealed = _has_explicit_sealed_condition(offer)
+        if mixed_offer:
+            offer_is_used = current_condition == "used"
+            offer_is_sealed = current_condition == "sealed"
         current_is_used = _has_seminovo_reference(text)
         current_is_sealed = _has_explicit_sealed_condition(text)
-        if offer_is_used and offer_is_sealed:
-            return None
         if (current_is_used and offer_is_sealed) or (current_is_sealed and offer_is_used):
             return None
         condition = (
@@ -1478,7 +1520,11 @@ def _selected_catalog_option_context_for_installment(
             else None
         )
         option_colors = _requested_catalog_colors(option, [])
-        selected_color = option_colors[0] if len(option_colors) == 1 else None
+        selected_color = (
+            requested_colors[0] if requested_colors
+            else option_colors[0] if len(option_colors) == 1
+            else None
+        )
         selected_battery = _requested_battery_health(option)
         details = [model]
         if condition:
@@ -1615,6 +1661,14 @@ def _installment_context_query(
                 part for part in (current_capacity_hint, current, history_condition) if part
             ).strip()
         ).strip()
+
+    selected_colors = _requested_catalog_colors(current, [])
+    if _installment_condition_override(current) and len(selected_colors) == 1:
+        selected_option = _selected_catalog_option_context_for_installment(current, history)
+        if selected_option is not None:
+            return include_current_condition(
+                f"{selected_option[0]}\n__installment_color__: {_catalog_color_key(selected_colors[0])}"
+            )
 
     selected_offer = _selected_installment_offer_context(history)
     if selected_offer:

@@ -72,6 +72,7 @@ from app.agent import (
     simulate_installment_table_with_entry,
 )
 from app.agent_rules.payments import (
+    _installment_condition_override,
     _quoted_iphone_installment_request,
     _quoted_iphone_options,
     _recent_priced_catalog_options,
@@ -1004,10 +1005,15 @@ async def _try_full_installment_table(
         return await self._try_unavailable_seminew_alternative(
             query
         )
-    return AgentDecision(
-        reply=format_installment_table(result),
-        confidence="high",
-    )
+    reply = format_installment_table(result)
+    if (
+        _installment_condition_override(product_context) == "sealed"
+        and result.get("fonte_preco") == "planilha BOT - novo lacrado"
+    ):
+        colors = _requested_catalog_colors(product_context, [])
+        color = f" na cor {colors[0]}" if len(colors) == 1 and "__installment_color__:" in query else ""
+        reply = f"Novo lacrado{color} por encomenda, com prazo de 1 semana.\n\n{reply}"
+    return AgentDecision(reply=reply, confidence="high")
 
 def _entry_quote_colors(option: str) -> set[str] | None:
     """Read the color field, not incidental color words elsewhere in the quote."""

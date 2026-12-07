@@ -11,6 +11,7 @@ from app.adapters.openai_media import OpenAIMediaError
 from app.adapters.zapi import SendResult, ZapiClient, ZapiError, normalize_received_callback
 from app.admin import AdminCommandService, admin_role_allows
 from app.agent import AgentService, standalone_greeting
+from app.agent_rules.store import _is_seller_handoff_request
 from app.config import Settings, normalize_phone
 from app.schemas import AgentDecision, IncomingMessage
 from app.storage.database import Repository, utc_now
@@ -639,6 +640,7 @@ class MessageProcessor:
         image_urls: list[str] | None = None,
     ) -> None:
         text = _remove_sent_image_urls(text, image_urls)
+        send_started_at = utc_now()
         if not self.repository.outbound_message_exists(
             incoming.phone,
             kind="text",
@@ -652,6 +654,17 @@ class MessageProcessor:
                 normalized_url = await self.photo_normalizer.normalize(image_url)
             if normalized_url is None:
                 continue
+            for payload in self.repository.inbound_payloads_after(
+                incoming.phone, incoming.event_id, send_started_at
+            ):
+                newer = normalize_received_callback(payload)
+                if (
+                    not newer.from_me
+                    and not (newer.is_group or newer.is_newsletter or newer.is_status_reply)
+                    and newer.message_id != incoming.message_id
+                    and _is_seller_handoff_request(newer.text or newer.caption or "")
+                ):
+                    return
             await self._send_image(
                 incoming.phone,
                 normalized_url,

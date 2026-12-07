@@ -1487,6 +1487,9 @@ class StoreCatalogCache(InventoryCache):
             condition_override_match.group(1) if condition_override_match else None
         )
         candidate_query = _INSTALLMENT_CONDITION_OVERRIDE_RE.sub(" ", query or "")
+        color_pattern = r"(?im)^__installment_color__:\s*([^\n]+)"
+        color_match = re.search(color_pattern, candidate_query)
+        candidate_query = re.sub(color_pattern, "", candidate_query)
         candidate_query = re.sub(
             r"\b(?:acompanha\w*|inclui\w*)\b(?:\s+\w+){0,8}\s+nov[oa]s?\b",
             " ",
@@ -1515,6 +1518,16 @@ class StoreCatalogCache(InventoryCache):
                     else not _is_sealed_catalog_item(item)
                 )
             ]
+            if color_match:
+                requested_color = _score_text(color_match[1])
+                candidates = [
+                    item
+                    for item in candidates
+                    if any(
+                        re.search(rf"(?<!\w){re.escape(requested_color)}(?!\w)", _score_text(color))
+                        for color in _split_colors(item)
+                    )
+                ]
             if not candidates:
                 condition_label = "seminovo" if condition_override == "used" else "novo lacrado"
                 return None, {
