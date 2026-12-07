@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from app.adapters.catalog_cache import _canonicalize_reversed_iphone_models
+from app.adapters.catalog_cache import (
+    _canonicalize_reversed_iphone_models,
+    _closed_iphone_model_range,
+)
 from app.agent import (
     AgentDecision,
     Any,
@@ -528,11 +531,8 @@ def _extract_budget_limit(text: str) -> float | None:
         r"\b(?:ate(?!\s+la\b)|no maximo(?: de)?|maximo(?: de)?|na faixa de|faixa de|"
         r"orcamento(?: de)?|em torno de|cerca de|por volta de)\b",
     )
-    iphone_model_range = re.search(
-        r"\b(?P<start>1[0-9])\s+(?P<range_marker>ate)\s+"
-        r"(?:(?:o|a)\s+)?(?:iphones?\s*)?(?P<end>1[0-9])\b",
-        normalized,
-    )
+    iphone_model_range = _closed_iphone_model_range(normalized)
+    range_span = iphone_model_range[0] if iphone_model_range else None
     latest_budget_limit = None
     for marker in marker_pattern.finditer(normalized):
         amount_match = re.search(
@@ -543,11 +543,10 @@ def _extract_budget_limit(text: str) -> float | None:
             continue
         amount_start = marker.end() + amount_match.start("value")
         if (
-            iphone_model_range is not None
-            and re.search(r"\biphones?\b", normalized)
-            and marker.start() == iphone_model_range.start("range_marker")
-            and amount_start == iphone_model_range.start("end")
-            and amount_match.group("value") == iphone_model_range.group("end")
+            range_span is not None
+            and marker.start() == range_span.start("range_marker")
+            and amount_start == range_span.start("end")
+            and amount_match.group("value") == range_span["end"]
             and not amount_match.group("scale")
         ):
             # "do 14 até o 16" names a model range; its endpoint is not a

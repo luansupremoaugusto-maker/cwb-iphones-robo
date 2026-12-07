@@ -93,13 +93,43 @@ _NORMAL_AND_SHARED_PRO_MAX_PATTERN = re.compile(
     flags=re.IGNORECASE,
 )
 
+_IPHONE_RANGE_VARIANTS = r"pro\s+max|pro|max|plus|mini"
 _IPHONE_MODEL_RANGE_PATTERN = re.compile(
-    r"(?<!\w)(?:iphones?\s*)?(?P<start>1[0-9])\s+(?:a|ate)\s*"
-    r"(?:(?:o|a)\s+)?"
+    r"(?<!\w)(?:iphones?\s*)?(?P<start>1[0-9])"
+    rf"(?:\s+(?P<start_variant>{_IPHONE_RANGE_VARIANTS}))?\s+"
+    r"(?P<range_marker>ate|ao|a)\s+(?:(?:o|a)\s+)?"
     r"(?:iphones?\s*)?(?P<end>1[0-9])\b"
-    r"(?!\s+(?:pro\s+max|pro|max|plus|mini|air|e)\b)",
-    flags=re.IGNORECASE,
+    r"(?![.,]\d|\s*(?:mil|k|reais?|x|vezes|parcelas?|gb|tb|dias?|semanas?|meses?|horas?)\b)"
+    rf"(?:\s+(?P<end_variant>{_IPHONE_RANGE_VARIANTS})\b)?",
 )
+
+
+def _closed_iphone_model_range(
+    normalized: str,
+) -> tuple[re.Match[str], str] | None:
+    """Find a bounded range within one iPhone variant, not a price ceiling."""
+    if not re.search(r"\biphones?\b", normalized):
+        return None
+    for match in _IPHONE_MODEL_RANGE_PATTERN.finditer(normalized):
+        if int(match["start"]) > int(match["end"]):
+            continue
+        variants = {
+            " ".join(variant.split())
+            for variant in (match["start_variant"], match["end_variant"])
+            if variant
+        }
+        family_variant = re.search(
+            rf"\biphones?\s+({_IPHONE_RANGE_VARIANTS})\s+"
+            r"(?:(?:a\s+partir\s+(?:de|do|da)|do|de|da)\s+)?"
+            r"(?:iphones?\s*)?$",
+            normalized[:match.start()],
+        )
+        if family_variant:
+            variants.add(" ".join(family_variant[1].split()))
+        if len(variants) <= 1:
+            return match, next(iter(variants), "")
+    return None
+
 
 _IPHONE_MODEL_VARIANT_RANK = {
     "": 0,
@@ -368,12 +398,13 @@ def _requested_iphone_model_keys(value: Any) -> tuple[tuple[int | str, str], ...
         variant = " ".join(model_or_normal.group("variant").split()).lower()
         return ((number, variant), (number, ""))
 
-    model_range = _IPHONE_MODEL_RANGE_PATTERN.search(line_aware_normalized)
+    model_range = _closed_iphone_model_range(line_aware_normalized)
     if model_range:
-        start = int(model_range.group("start"))
-        end = int(model_range.group("end"))
-        if start <= end:
-            return tuple((number, "") for number in range(start, end + 1))
+        span, variant = model_range
+        return tuple(
+            (number, variant)
+            for number in range(int(span["start"]), int(span["end"]) + 1)
+        )
 
     shared_variant = _SHARED_MODEL_VARIANT_PATTERN.search(line_aware_normalized)
     if shared_variant:
@@ -598,6 +629,8 @@ def _matches_requested_apple_watch_model(
 
 def _requested_iphone_model_floor(value: Any) -> tuple[int, str] | None:
     """Return the lowest iPhone model requested by an open-ended range."""
+    if _closed_iphone_model_range(_normalize(str(value or ""))) is not None:
+        return None
     normalized = _score_text(value)
     if not re.search(r"\biphones?\b", normalized):
         return None
@@ -1188,7 +1221,10 @@ class StoreCatalogCache(InventoryCache):
         # not discarded by a close Pro/Max variant. Unavailable Mercado Phone
         # states are removed before every customer-facing search path.
         inventory_items = await super().search(query, limit=max(limit, 300))
-        if _requested_iphone_model_floor(query) is not None:
+        if (
+            _requested_iphone_model_floor(query) is not None
+            or _closed_iphone_model_range(_normalize(query)) is not None
+        ):
             # InventoryCache.search_inventory prefilters on literal query
             # tokens. A plural request such as "iPhones 13 pra cima" can
             # otherwise drop every generation except the one whose number is
