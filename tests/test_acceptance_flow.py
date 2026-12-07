@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from app.adapters.openai_media import OpenAIMediaService
-from app.adapters.zapi import SendResult
+from app.adapters.zapi import SendResult, normalize_received_callback
 from app.config import Settings
 from app.runtime import build_runtime
 from app.schemas import AgentDecision
@@ -74,6 +74,7 @@ async def test_photo_batch_checks_for_new_seller_request(monkeypatch, interrupti
     monkeypatch.setattr(agent, "respond", respond)
     monkeypatch.setattr(runtime.processor.zapi, "send_image", send_image)
     try:
+        runtime.repository.register_inbound_event(normalize_received_callback(first).event_id, first)
         await runtime.processor.process_payload(first)
         if interruption.startswith("Quero"):
             assert sent == photos[:1]

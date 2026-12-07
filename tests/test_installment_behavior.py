@@ -130,6 +130,13 @@ async def test_payment_followups_after_mixed_iphone_offer_and_model_change(tmp_p
     ]
     assert "512" not in installment.reply
 
+    original_sealed = cache.sealed_cache.items[0]
+    cache.sealed_cache.items[0] = original_sealed.model_copy(update={"color": "Preto"})
+    unavailable = await agent.respond("Faz em quantas vezes\nO novo azul", history=history[:2])
+    assert "Não localizei" in unavailable.reply
+    assert "18x de" not in unavailable.reply
+    cache.sealed_cache.items[0] = original_sealed
+
     history.extend([
         {"role": "user", "content": "O iPhone 16 branco"},
         {"role": "assistant", "content": installment.reply.replace("cor azul", "cor branca")},
