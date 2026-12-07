@@ -2130,6 +2130,47 @@ async def test_ordered_buyback_answers_with_grouped_price_are_forwarded(tmp_path
 
 
 @pytest.mark.asyncio
+async def test_ordered_trade_in_answers_with_inline_color_and_capacity(tmp_path):
+    settings = Settings(openai_api_key=None, faq_path=str(tmp_path / "faq.yaml"))
+    service = AgentService(
+        InventoryCache(object(), settings, cache_path=tmp_path / "inventory.json"),
+        FAQStore(settings.faq_file),
+        settings,
+        offline=True,
+    )
+    history = [
+        {"role": "user", "content": "Olá, tudo bem ?"},
+        {"role": "assistant", "content": "Cwb.iphones agradece seu contato. Como podemos ajudar?"},
+    ]
+    request = "Vcs aceitam o usado na troca?"
+    initial = await service.respond(request, history=history)
+    assert initial.reply == TRADE_IN_FORM
+    assert not initial.handoff
+    history.extend([
+        {"role": "user", "content": request},
+        {"role": "assistant", "content": initial.reply},
+    ])
+    answers = "14 Pro, Preto, 256GB\nSemi novo \nCarregador \nSim\nNão\nNão\nNão \nSim\n90%\n2.400\nNão."
+
+    decision = await service.respond(answers, history=history)
+
+    assert decision.reply == TRADE_IN_NEGOTIATION_REPLY
+    assert decision.handoff is True
+    assert decision.handoff_reason == TRADE_IN_REASON
+    assert not decision.product_references
+    assert not is_unlabeled_trade_in_form_response(answers, history[:2])
+    assert not is_unlabeled_trade_in_form_response(
+        "14 Pro, Preto, 256GB\nSemi novo\nCarregador\n90%\n2.400", history
+    )
+
+    purchase = await service.respond(
+        "Vocês têm iPhone 14 Pro preto de 256GB em estoque?", history=history
+    )
+    assert "estoque" in purchase.reply
+    assert not purchase.handoff
+
+
+@pytest.mark.asyncio
 async def test_unlabeled_evaluation_answers_with_past_repair_are_forwarded_to_attendant(
     tmp_path,
 ):

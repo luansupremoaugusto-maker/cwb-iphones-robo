@@ -2183,6 +2183,10 @@ _UNLABELED_TRADE_IN_INLINE_CAPACITY_RE = re.compile(
 _UNLABELED_TRADE_IN_MODEL_COLOR_RE = re.compile(
     r"\s+(?:(?:na|da|de)\s+)?cor\s*:?\s+[^?]+$"
 )
+_UNLABELED_TRADE_IN_COMMA_PROFILE_RE = re.compile(
+    r"(?P<model>[^,]+),\s*[a-z]+(?:[ -][a-z]+)*\s*,\s*"
+    r"(?P<capacity>\d{2,4}\s*(?:gb|tb)?)"
+)
 _UNLABELED_TRADE_IN_CAPACITY_RE = re.compile(
     r"(?:\d{1,4}\s*(?:gb|tb)|32|64|128|256|512|1024|2048)"
 )
@@ -2260,7 +2264,12 @@ def is_unlabeled_trade_in_form_response(
         lines.pop()
     models = {}
     for index, line in enumerate(lines[:2]):
-        model = _UNLABELED_TRADE_IN_MODEL_COLOR_RE.sub("", line)
+        comma_profile = _UNLABELED_TRADE_IN_COMMA_PROFILE_RE.fullmatch(line)
+        model = (
+            f"{comma_profile['model'].strip()} {comma_profile['capacity']}"
+            if comma_profile
+            else _UNLABELED_TRADE_IN_MODEL_COLOR_RE.sub("", line)
+        )
         if _UNLABELED_TRADE_IN_FORM_MODEL_RE.fullmatch(model):
             models[index] = model
     if not models:
@@ -2294,8 +2303,24 @@ def is_unlabeled_trade_in_form_response(
     answered_field_count = sum(
         bool(re.search(pattern, normalized)) for pattern in field_markers
     )
-    if not has_battery_health or answered_field_count < 3:
+    if not has_battery_health:
         return False
+    if answered_field_count < 3:
+        # The positional answers can omit the field names entirely.
+        yes_no_count = sum(
+            bool(re.fullmatch(r"(?:sim|nao)[.!]*", line)) for line in lines
+        )
+        return (
+            answered_field_count >= 2
+            and has_value
+            and len(lines) >= 8
+            and any(
+                _UNLABELED_TRADE_IN_INLINE_CAPACITY_RE.search(model)
+                for model in models.values()
+            )
+            and yes_no_count >= 4
+            and "?" not in normalized
+        )
     if len(lines) >= 8 and has_value:
         return True
 
