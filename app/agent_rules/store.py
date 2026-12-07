@@ -779,10 +779,23 @@ _VISIT_DATE_CORRECTION_RE = re.compile(
 )
 
 
+def _visit_clauses(text: str) -> list[str]:
+    text = re.sub(
+        r"\b(pr[oó]xima semana|semana que vem),(?=\s+(?:(?:na|no)\s+)?"
+        r"(?:segunda|ter[cç]a|quarta|quinta|sexta|s[aá]bado|domingo)\b)",
+        r"\1", text or "", flags=re.IGNORECASE,
+    )
+    text = re.sub(
+        r",(?=\s*(?:eu\s+)?n[aã]o\s+(?:posso|consigo)\s+(?:antes|depois)\b)",
+        ";", text, flags=re.IGNORECASE,
+    )
+    return _VISIT_ALTERNATIVE_RE.split(text)
+
+
 def _visit_positive_clauses(text: str) -> list[str]:
     return [
         clause.strip()
-        for clause in _VISIT_ALTERNATIVE_RE.split(text or "")
+        for clause in _visit_clauses(text)
         if clause.strip()
         and not _VISIT_DECLINE_RE.search(_normalize(clause))
         and not _VISIT_DATE_CORRECTION_RE.fullmatch(clause)
@@ -792,7 +805,7 @@ def _visit_positive_clauses(text: str) -> list[str]:
 def _declines_visit_day(text: str) -> bool:
     return any(
         _VISIT_DECLINE_RE.search(_normalize(clause)) and _has_visit_date_reference(clause)
-        for clause in _VISIT_ALTERNATIVE_RE.split(text or "")
+        for clause in _visit_clauses(text)
     )
 
 

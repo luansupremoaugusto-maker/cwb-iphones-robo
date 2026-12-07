@@ -165,3 +165,13 @@ async def test_first_slot_respects_customer_preference(agent, message, handoff):
         assert ("09:00" in decision.reply) == ("não" not in message)
     if "14h" in message:
         assert "14:00" in decision.reply
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("message", "expected"), [
+    ("Posso agendar na próxima semana, sexta-feira às 10h?", "sexta-feira, 11/12/2026, às 10:00"),
+    ("Posso agendar sexta às 14h, não posso antes.", "sexta-feira, 04/12/2026, às 14:00"),
+])
+async def test_visit_keeps_date_and_time_across_qualifiers(agent, message, expected):
+    decision = await agent.respond(message, history=[TODAY])
+    assert expected in decision.reply
+    assert decision.handoff
