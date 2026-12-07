@@ -1327,7 +1327,9 @@ class StoreCatalogCache(InventoryCache):
         return await self._attach_remote_photos(item)
 
     @staticmethod
-    def _individualize(items: list[Any], *, sealed: bool) -> list[dict[str, Any]]:
+    def _individualize(
+        items: list[Any], *, sealed: bool, preserve_iphone_order: bool = False
+    ) -> list[dict[str, Any]]:
         """Expose one entry per catalog row instead of merging equal models."""
         entries: list[dict[str, Any]] = []
         for item in items:
@@ -1352,7 +1354,7 @@ class StoreCatalogCache(InventoryCache):
                     "fotos_disponiveis": min(MAX_PRODUCT_PHOTOS, len(getattr(item, "photo_urls", []) or [])),
                 }
             )
-        return sorted(
+        sorted_entries = sorted(
             entries,
             key=lambda entry: (
                 product_model_sort_key(entry.get("nome")),
@@ -1362,7 +1364,18 @@ class StoreCatalogCache(InventoryCache):
             ),
         )
 
-    async def list_available_products(self, *, include_photos: bool = False) -> dict[str, Any]:
+        if preserve_iphone_order:
+            def is_iphone(entry: dict[str, Any]) -> bool:
+                return bool(re.match(r"^iphone\b", entry["nome"], flags=re.IGNORECASE))
+
+            # Keep accessory positions and order, replacing only iPhone slots.
+            sheet_iphones = iter(entry for entry in entries if is_iphone(entry))
+            return [next(sheet_iphones) if is_iphone(entry) else entry for entry in sorted_entries]
+        return sorted_entries
+
+    async def list_available_products(
+        self, *, include_photos: bool = False, preserve_sealed_iphone_order: bool = False
+    ) -> dict[str, Any]:
         await self.ensure_fresh()
         sealed_items: list[Any] = []
         if self.sealed_cache is not None:
@@ -1389,7 +1402,9 @@ class StoreCatalogCache(InventoryCache):
             ready_sealed_items = await self._attach_catalog_photos(ready_sealed_items)
         seminovos = self._individualize(seminovo_items, sealed=False)
         lacrados_pronta_entrega = self._individualize(ready_sealed_items, sealed=False)
-        lacrados = self._individualize(sealed_items, sealed=True)
+        lacrados = self._individualize(
+            sealed_items, sealed=True, preserve_iphone_order=preserve_sealed_iphone_order
+        )
         return {
             "encontrado": bool(seminovos or lacrados_pronta_entrega or lacrados),
             "seminovos": seminovos,
