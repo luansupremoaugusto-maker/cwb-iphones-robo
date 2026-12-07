@@ -63,7 +63,7 @@ class FakeCache:
     def __init__(self, catalog=CATALOG):
         self.catalog = catalog
 
-    async def list_available_products(self, *, include_photos=False):
+    async def list_available_products(self, *, include_photos=False, preserve_sealed_iphone_order=False):
         return self.catalog
 
 

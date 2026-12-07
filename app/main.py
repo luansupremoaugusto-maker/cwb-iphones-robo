@@ -401,7 +401,9 @@ async def _send_recovery_reply(
 
 
 async def _admin_catalog_payload(current: Runtime) -> dict[str, Any]:
-    result = await current.cache.list_available_products(include_photos=True)
+    result = await current.cache.list_available_products(
+        include_photos=True, preserve_sealed_iphone_order=True
+    )
     return public_catalog_payload(
         result,
         mercado_refresh=getattr(current.cache, "last_refresh", None),
