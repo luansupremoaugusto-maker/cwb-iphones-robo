@@ -99,7 +99,8 @@ _IPHONE_MODEL_RANGE_PATTERN = re.compile(
     rf"(?:\s+(?P<start_variant>{_IPHONE_RANGE_VARIANTS}))?\s+"
     r"(?P<range_marker>ate|ao|a)\s+(?:(?:o|a)\s+)?"
     r"(?:iphones?\s*)?(?P<end>1[0-9])\b"
-    r"(?![.,]\d|\s*(?:mil|k|reais?|x|vezes|parcelas?|gb|tb|dias?|semanas?|meses?|horas?)\b)"
+    r"(?![.,/]\d|\s*%|\s*(?:mil|k|reais?|x|vezes|parcelas?|gb|tb|"
+    r"dias?|semanas?|meses?|horas?|anos?|unidades?|aparelhos?|celulares?|telefones?)\b)"
     rf"(?:\s+(?P<end_variant>{_IPHONE_RANGE_VARIANTS})\b)?",
 )
 
@@ -108,9 +109,24 @@ def _closed_iphone_model_range(
     normalized: str,
 ) -> tuple[re.Match[str], str] | None:
     """Find a bounded range within one iPhone variant, not a price ceiling."""
-    if not re.search(r"\biphones?\b", normalized):
+    families = _catalog_families(normalized)
+    if families and "iphone" not in families:
         return None
+    has_iphone = "iphone" in families
     for match in _IPHONE_MODEL_RANGE_PATTERN.finditer(normalized):
+        prefix = normalized[:match.start()]
+        if re.search(r"\bdias?\s+$|r\$\s*$", prefix):
+            continue
+        if not has_iphone and not (
+            re.fullmatch(r"\s*(?:(?:de|do|da)\s+)?", prefix)
+            or re.search(
+                r"\b(?:precos?|valores?|modelos?|geracoes?|opcoes?)"
+                r"\s+(?:(?:a partir\s+)?(?:de|do|da)\s+)?$",
+                prefix,
+            )
+        ):
+            # An unlabelled span needs a catalog cue or a standalone range.
+            continue
         if int(match["start"]) > int(match["end"]):
             continue
         variants = {
@@ -122,7 +138,7 @@ def _closed_iphone_model_range(
             rf"\biphones?\s+({_IPHONE_RANGE_VARIANTS})\s+"
             r"(?:(?:a\s+partir\s+(?:de|do|da)|do|de|da)\s+)?"
             r"(?:iphones?\s*)?$",
-            normalized[:match.start()],
+            prefix,
         )
         if family_variant:
             variants.add(" ".join(family_variant[1].split()))
