@@ -18,6 +18,7 @@ from app.adapters.catalog_cache import (
     _catalog_score,
     _catalog_family,
     _catalog_families,
+    _closed_iphone_model_range,
     _is_available_item,
     _is_accessory_catalog_query,
     _is_device_item,
@@ -417,11 +418,12 @@ def _without_installment_count_list(normalized: str) -> str:
 def _has_product_reference(normalized: str) -> bool:
     # A bare number is not enough to identify a product: values such as
     # "1k" (entry) and "18x" (installments) are common in the same chat.
-    # Keep numeric shorthand only when it carries a model variant or an
-    # explicit catalog condition, such as "16 novo" or "16 lacrado".
+    # Accept a validated model range, variant or explicit catalog condition,
+    # such as "do 13 ao 16", "16 pro" or "16 lacrado".
     model_reference_text = _without_installment_count_list(normalized)
     return bool(
         _catalog_families(normalized)
+        or _closed_iphone_model_range(normalized) is not None
         or re.search(r"\b\d{1,2}\s+(?:e|pro|max|air|mini|plus)\b", model_reference_text)
         or re.search(
             r"\b\d{1,2}\s+(?:novo|nova|lacrado|lacrados|encomenda|"
@@ -615,7 +617,7 @@ def _is_product_availability_request(
         return True
     if catalog_followup or contextual_ready_stock_followup:
         return True
-    if accessory_request:
+    if accessory_request or _closed_iphone_model_range(normalized) is not None:
         return True
     if _is_cheapest_catalog_request(normalized):
         return True
