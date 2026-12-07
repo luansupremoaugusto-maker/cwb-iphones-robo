@@ -81,6 +81,49 @@ async def test_available_list_includes_complete_seminew_and_sealed_sections(tmp_
 
 
 @pytest.mark.asyncio
+async def test_customer_looking_to_buy_iphone_gets_matching_catalog_options(tmp_path):
+    cache, settings = build_cache(tmp_path)
+    cache.items[0] = cache.items[0].model_copy(
+        update={
+            "external_id": "mp:iphone-17",
+            "name": "iPhone 17",
+            "capacity": "256 GB",
+            "search_text": "iphone 17 256 gb celular seminovo",
+        }
+    )
+    cache.sealed_cache.items[0] = cache.sealed_cache.items[0].model_copy(
+        update={
+            "external_id": "sheet:iphone-17",
+            "name": "iPhone 17",
+            "capacity": "256 GB",
+            "search_text": "iphone 17 256 gb novo lacrado",
+        }
+    )
+    agent = AgentService(cache, FAQStore(settings.faq_file), settings, offline=True)
+    history = [
+        {"role": "user", "content": "Olá boa tarde\nTudo bem?\nMe chamo Lucas"},
+        {
+            "role": "assistant",
+            "content": "Olá, Lucas! Boa tarde 😊 Tudo bem por aqui, e com você? Como podemos ajudar?",
+        },
+    ]
+    request = "Estou procurando para compra iPhone 17 256 GB"
+    decision = await agent.respond(request, history=history)
+
+    assert not is_trade_in_request(request)
+    assert decision.handoff is False
+    assert "iPhone 17" in decision.reply
+    assert "256 GB" in decision.reply
+    assert "seminovo" in decision.reply.lower()
+    assert "lacrado" in decision.reply.lower()
+    assert "lista de avaliação" not in decision.reply
+    assert is_trade_in_request("Vocês compram iPhone 17 256 GB?")
+    assert is_trade_in_request(
+        "Estou procurando para compra iPhone 17 256 GB e quero dar meu iPhone 14 na troca"
+    )
+
+
+@pytest.mark.asyncio
 async def test_available_list_includes_ready_sealed_mercado_stock_separately(tmp_path):
     settings = Settings(google_sheets_enabled=True, mercado_cache_ttl_seconds=60)
     sealed = FakeSealedCache()

@@ -1451,12 +1451,13 @@ def _is_store_buyback_question(text: str) -> bool:
         return True
 
     store_subject = _STORE_BUYBACK_SUBJECT_RE.search(text)
-    # In "na compra de um iPhone" or "na compra do aparelho", compra is a
+    # In "na compra de um iPhone" or "para compra iPhone 17", compra is a
     # noun describing the customer's purchase, not a verb asking whether the
     # store buys a device.
     customer_purchase_context = re.search(
         r"\b(?:(?:na|em|para|pra|pela|por)\s+|(?:um|uma|a)\s+)?"
-        r"compra\s+(?:de|do|da|dum|duma)\b",
+        r"compra\s+(?:de|do|da|dum|duma)\b"
+        r"|\b(?:para|pra)\s+compra\s+(?=(?:um\s+)?iphone\b)",
         text,
         flags=re.IGNORECASE,
     )
