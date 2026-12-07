@@ -141,12 +141,8 @@ async def test_standalone_greeting_keeps_bot_available_for_payment_question(gree
         replies = [
             call.args[1] for call in runtime.processor._send_customer.await_args_list
         ]
-        assert len(replies) == 2
-        if business_greeted:
-            assert "modelo" in replies[0]
-            assert "estoque e o preço" in replies[0]
-            assert "Como posso te ajudar?" not in replies[0]
-        else:
+        assert len(replies) == (1 if business_greeted else 2)
+        if not business_greeted:
             assert "Como posso te ajudar?" in replies[0]
         assert "Não parcelamos no boleto" in replies[-1]
         runtime.processor._notify_admins.assert_not_awaited()
@@ -155,7 +151,7 @@ async def test_standalone_greeting_keeps_bot_available_for_payment_question(gree
 
 
 @pytest.mark.parametrize("hold", [None, "paused", "human_active", "human_pending", "closed"])
-async def test_native_welcome_reply_uses_normal_send_and_does_not_override_controls(hold):
+async def test_native_welcome_suppresses_second_greeting_and_preserves_controls(hold):
     runtime = build_runtime(_settings(), offline=True)
     phone = "5511000000019"
     inbound = {
@@ -177,12 +173,65 @@ async def test_native_welcome_reply_uses_normal_send_and_does_not_override_contr
 
         detail = runtime.repository.conversation_detail(phone)
         outbound = [m for m in detail["messages"] if m["direction"] == "outbound"]
-        if hold:
-            assert outbound == []
+        assert outbound == []
+        assert runtime.repository.get_conversation(phone).status == (
+            hold if hold and hold != "paused" else "bot_active"
+        )
+    finally:
+        await runtime.aclose()
+
+
+@pytest.mark.parametrize("with_image", [True, False])
+async def test_original_box_question_routes_to_unit_confirmation(with_image):
+    runtime = build_runtime(_settings(), offline=True)
+    processor = runtime.processor
+    processor._send_customer = AsyncMock()
+    processor._notify_admins = AsyncMock()
+    processor.zapi.download_media = AsyncMock(return_value=(b"image", "image/jpeg"))
+    offer = "iPhone 16 Pro — 256 GB — Titânio Branco — 96% — R$ 4.900,00"
+    processor.media = SimpleNamespace(describe_image=AsyncMock(return_value=offer))
+    phone = "5511888888887"
+    try:
+        await processor.process_batch([
+            {"phone": phone, "messageId": "hello", "text": {"message": "Bom dia"}},
+            {
+                "phone": phone,
+                "messageId": "welcome",
+                "fromMe": True,
+                "text": {"message": "Cwb.iphones agradece seu contato. Como podemos ajudar?"},
+            },
+        ])
+        processor._send_customer.assert_not_awaited()
+        if with_image:
+            question = {"image": {
+                "imageUrl": "https://incoming.example/ad.jpg",
+                "caption": "Esse aparelho possui caixa original e acessórios?",
+            }}
         else:
-            assert len(outbound) == 1
-            assert outbound[0]["text"].startswith("Bom dia!")
-            assert "estoque e o preço" in outbound[0]["text"]
+            runtime.repository.add_message(
+                phone, direction="outbound", kind="text", text=offer,
+                provider_message_id="catalog-reply",
+            )
+            question = {"text": {"message": "Possui caixa original e acessórios?"}}
+        await processor.process_payload({"phone": phone, "messageId": "question", **question})
+        await processor.process_payload({
+            "phone": phone, "messageId": "repeat",
+            "text": {"message": "Possui caixa original e acessórios?"},
+        })
+
+        processor._send_customer.assert_awaited_once()
+        reply = processor._send_customer.await_args.args[1]
+        assert "atendente confirmar" in reply
+        assert "caixa original" in reply and "acessórios" in reply
+        assert "lista de avaliação" not in reply and "R$" not in reply
+        assert processor._send_customer.await_args.kwargs["image_urls"] == []
+        processor._notify_admins.assert_awaited_once()
+        assert processor._notify_admins.await_args.args[1].startswith("Confirmar caixa original")
+        assert any(
+            offer in entry["content"]
+            for entry in processor._notify_admins.await_args.kwargs["history"]
+        )
+        assert runtime.repository.get_conversation(phone).status == "human_pending"
     finally:
         await runtime.aclose()
 
