@@ -6,8 +6,10 @@ from unittest.mock import AsyncMock
 import pytest
 
 from app.adapters.openai_media import OpenAIMediaService
+from app.adapters.zapi import SendResult
 from app.config import Settings
 from app.runtime import build_runtime
+from app.schemas import AgentDecision
 
 
 @pytest.mark.asyncio
@@ -41,6 +43,50 @@ async def test_handoff_pause_and_authorized_resume_commands():
             {"messageId": "a3", "phone": admin, "text": {"message": f"#fechar {customer}"}}
         )
         assert runtime.repository.get_conversation(customer).status == "closed"
+    finally:
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("interruption", ["Quero conversar com o vendedor", "Obrigado"])
+async def test_photo_batch_checks_for_new_seller_request(monkeypatch, interruption):
+    settings = Settings(database_url="sqlite:///:memory:", outbound_mode="disabled")
+    runtime = build_runtime(settings, offline=True)
+    customer = "5541999998888"
+    first = {"messageId": "photos", "phone": customer, "text": {"message": "Tem foto?"}}
+    followup = {"messageId": "followup", "phone": customer, "text": {"message": interruption}}
+    photos = ["https://example.com/first.jpg", "https://example.com/second.jpg"]
+    agent = runtime.processor.agent
+    real_respond = agent.respond
+    sent = []
+
+    async def respond(text, **kwargs):
+        if text == "Tem foto?":
+            return AgentDecision(reply="Seguem as fotos", image_urls=photos)
+        return await real_respond(text, **kwargs)
+
+    async def send_image(phone, url, **kwargs):
+        sent.append(url)
+        if len(sent) == 1:
+            runtime.repository.register_inbound_event("followup", followup)
+        return SendResult(sent=True, suppressed=False, provider_message_id=f"out-{len(sent)}")
+
+    monkeypatch.setattr(agent, "respond", respond)
+    monkeypatch.setattr(runtime.processor.zapi, "send_image", send_image)
+    try:
+        await runtime.processor.process_payload(first)
+        if interruption.startswith("Quero"):
+            assert sent == photos[:1]
+            await runtime.processor.process_payload(followup)
+            assert runtime.repository.get_conversation(customer).status == "human_pending"
+            await runtime.processor.process_payload(
+                {"messageId": "next", "phone": customer, "text": {"message": "Queria saber o preço do iPhone 16"}}
+            )
+            assert runtime.repository.recent_messages(customer, limit=1) == [
+                {"role": "user", "content": "Queria saber o preço do iPhone 16"},
+            ]
+        else:
+            assert sent == photos
     finally:
         await runtime.aclose()
 

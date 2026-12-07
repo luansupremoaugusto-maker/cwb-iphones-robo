@@ -31,6 +31,9 @@ class _RepositoryStub:
     def outbound_message_exists(self, *args, **kwargs):
         return False
 
+    def inbound_payloads_after(self, phone, event_id, fallback):
+        return []
+
 
 class _ZapiStub:
     def __init__(self):
