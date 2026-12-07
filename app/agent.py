@@ -3034,7 +3034,10 @@ class AgentService:
             catalog_query = None
             previous_reply = ""
             if re.fullmatch(
-                r"(?:(?:voce|voces|vc|vcs) )?(?:tem|teria|vende|vendem|possui|possuem) "
+                r"(?:(?:oi|ola|opa)[,.!? ]+)?(?:tudo bem[,.!? ]+)?"
+                r"(?:(?:(?:gostaria|queria) de|quero) saber se )?"
+                r"(?:(?:voce|voces|vc|vcs|a loja) )?"
+                r"(?:tem|teria|vende|vendem|possui|possuem|trabalham? com) "
                 r"(?:alguns? |um )?(?:celular(?:es)?|aparelhos?|iphones?) "
                 r"(?:usados?|semi[ -]?novos?)(?: disponive(?:l|is))?[.!?]*",
                 normalized_text,

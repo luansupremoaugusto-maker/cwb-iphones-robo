@@ -355,6 +355,29 @@ async def test_returning_customer_gets_complete_iphone_stock_and_used_followup(t
     assert "por encomenda" not in full_used_list.reply
     assert "iPad" not in full_used_list.reply
 
+    used_request = "Olá tudo bem? Gostaria de saber se vocês trabalham com iPhone usado"
+    used_history = [
+        {"role": "user", "content": "Aceita iPhone usado na troca"},
+        {"role": "user", "content": "Olá, tudo bem? Teria iPad semi novo?"},
+        {"role": "assistant", "content": "Cwb.iphones agradece seu contato. Como podemos ajudar?"},
+    ]
+    used_catalog = await agent.respond(used_request, history=used_history)
+    assert "Seminovos disponíveis para venda" in used_catalog.reply
+    assert all(price in used_catalog.reply for price in used_prices)
+    assert "por encomenda" not in used_catalog.reply
+    assert "iPad" not in used_catalog.reply
+    assert not used_catalog.handoff
+
+    used_history.extend([
+        {"role": "user", "content": used_request},
+        {"role": "assistant", "content": used_catalog.reply},
+    ])
+    evaluation = await agent.respond(
+        "Vocês pegam celular?\nTenho um 16 rosa, comprei ano passado",
+        history=used_history,
+    )
+    assert "lista de avaliação" in evaluation.reply
+
 
 async def test_permission_to_send_iphone_specs_waits_for_details(tmp_path):
     agent = build_agent(tmp_path)
