@@ -338,6 +338,14 @@ async def test_returning_customer_gets_complete_iphone_stock_and_used_followup(t
     unchanged = await agent.respond(followup, history=history)
     assert unchanged.reply == "No momento, esses são todos os iPhones seminovos disponíveis."
 
+    original_stock = agent.cache.items
+    agent.cache.items = [item for item in original_stock if item.name != "iPhone 16 Pro Max"]
+    updated = await agent.respond(followup, history=history)
+    assert all(price in updated.reply for price in used_prices[1:])
+    assert used_prices[0] not in updated.reply
+    agent.cache.items = original_stock
+
+
     history[-1]["content"] = (
         "Encontrei estas opções de iPhone disponíveis:\n"
         "• IPHONE 16 PRO MAX — PRETO — 256GB — SEMINOVO — R$ 5.170,00"
