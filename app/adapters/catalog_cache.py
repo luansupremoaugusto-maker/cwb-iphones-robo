@@ -1665,3 +1665,11 @@ class StoreCatalogCache(InventoryCache):
         result = simulate_installment_table_with_entry(item, entry_amount_brl)
         return self._add_price_source(result, item)
 
+    async def simulate_all_installments_with_half_entry(self, query: str) -> dict[str, Any]:
+        item, error = await self._select_priced_candidate(query)
+        if error:
+            return error
+        entry = round(item.price_brl / 2, 2)
+        result = simulate_installment_table_with_entry(item, entry)
+        return self._add_price_source(result, item)
+

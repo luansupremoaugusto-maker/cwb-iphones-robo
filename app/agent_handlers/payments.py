@@ -1134,11 +1134,72 @@ async def _compare_entry_on_quoted_units(
     return AgentDecision(reply=f"{intro}\n\n" + "\n".join(dict.fromkeys(lines)), confidence="high")
 
 
+async def _try_half_pix_installment(
+    self, text: str, history: list[dict[str, str]] | None
+) -> AgentDecision | None:
+    normalized = _normalize(text)
+    pix_half = r"\b(?:metade|50\s*%)\s*(?:(?:no|em|via|por)\s+)?pix\b"
+    card_half = (
+        r"\b(?:metade|50\s*%|(?:o\s+)?(?:restante|resto|saldo))\s*"
+        r"(?:(?:no|em)\s+)?cartao\b(?!\s+(?:(?:de\s+)?debito|senff)\b)"
+    )
+    if (
+        not re.search(pix_half, normalized)
+        or not re.search(card_half, normalized)
+        or _is_payment_link_request(text)
+        or _is_boleto_payment_request(text)
+    ):
+        return None
+
+    query = _installment_context_query(text, history)
+    explanation = (
+        "Você pode pagar metade do preço à vista no Pix. Os juros da máquina incidem "
+        "só sobre a metade que vai no cartão de crédito e variam conforme o número de parcelas."
+    )
+    method = getattr(self.cache, "simulate_all_installments_with_half_entry", None)
+    if callable(method) and _has_installment_product_context(query):
+        result = await method(query)
+        if result.get("encontrado"):
+            entry = result["entrada_avista_brl"]
+            capacity = result.get("capacidade") or ""
+            name = f"{result['nome']} {capacity}".strip()
+            lines = [
+                explanation,
+                "",
+                f"{name} à vista: {format_brl(result['preco_total_brl'])}",
+                f"Entrada no PIX: {format_brl(entry)}",
+                f"Saldo no cartão antes dos juros: {format_brl(result['saldo_restante_brl'])}",
+                "",
+            ]
+            for row in result["parcelas"]:
+                total = entry + row["valor_total_brl"]
+                lines.append(
+                    f"{row['vezes']}x de {format_brl(row['valor_parcela_brl'])} "
+                    f"(total com PIX {format_brl(total)})"
+                )
+            return AgentDecision(reply="\n".join(lines), confidence="high")
+        ambiguous = _format_ambiguous_installment_decision(result)
+        if ambiguous is not None:
+            return ambiguous
+        return AgentDecision(
+            reply=f"{explanation} Não consegui confirmar o preço desse aparelho para simular.",
+            confidence="medium",
+        )
+    return AgentDecision(
+        reply=f"{explanation} Qual aparelho você quer simular?",
+        confidence="high",
+    )
+
+
 async def _try_entry_installment(
     self,
     text: str,
     history: list[dict[str, str]] | None,
 ) -> AgentDecision | None:
+    half_pix = await _try_half_pix_installment(self, text, history)
+    if half_pix is not None:
+        return half_pix
+
     request_text = text
     # Resume an entry request left pending by the rate-only reply.
     if (
