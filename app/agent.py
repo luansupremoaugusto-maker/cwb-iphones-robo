@@ -2076,6 +2076,7 @@ def _pending_iphone_variant_catalog_context(
     if (
         not normalized
         or not history
+        or (_is_variant_catalog_list_request(text) and re.search(r"\b(?:listas?|opcoes|modelos|quais)\b", normalized))
         or (_has_product_reference(normalized) and not named_price_followup)
         or _requested_iphone_model_keys(text)
         or _is_photo_request(text)
