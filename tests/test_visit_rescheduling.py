@@ -99,7 +99,11 @@ async def test_friday_after_negating_friday_stays_rejected(agent):
 
 
 @pytest.mark.asyncio
-async def test_pro_max_price_keeps_generation_from_recent_quote(agent):
+@pytest.mark.parametrize(("message", "explicit_list"), [
+    ("Quero sim\ne o iPhone Pro Max qual tá o valor?", False),
+    ("Me manda a lista de iPhone Pro Max com preço", True),
+])
+async def test_pro_max_quote_scope(agent, message, explicit_list):
     agent.cache.items = [
         InventoryItem(external_id=str(generation), name=f"iPhone {generation} Pro Max",
                       category="Celular", source="mercado_phone", condition="seminovo",
@@ -109,13 +113,17 @@ async def test_pro_max_price_keeps_generation_from_recent_quote(agent):
         for generation, price in ((13, 2900), (14, 3600), (15, 4100))
     ]
     agent.cache.last_refresh = time.time()
-    decision = await agent.respond("Quero sim\ne o iPhone Pro Max qual tá o valor?", history=[
+    decision = await agent.respond(message, history=[
         {"role": "user", "content": "Gostaria de saber do iPhone 14."},
         {"role": "assistant", "content": "Temos iPhone 14 seminovo 128 GB por R$ 2.160."},
     ])
     assert "R$ 3.600,00" in decision.reply
-    assert decision.product_references == ["14"]
-    assert "lista completa" not in decision.reply.lower()
+    if not explicit_list:
+        assert decision.product_references == ["14"]
+        assert "lista completa" not in decision.reply.lower()
+    else:
+        assert "R$ 2.900,00" in decision.reply
+        assert "R$ 4.100,00" in decision.reply
 
 
 @pytest.mark.asyncio
@@ -142,3 +150,18 @@ async def test_tomorrow_mention_does_not_replace_the_later_friday_option(agent):
     decision = await agent.respond("Amanhã ou sexta?", history=[TODAY])
     assert "sexta-feira, 04/12/2026" in decision.reply
     assert not decision.handoff
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("message", "handoff"), [
+    ("Segunda, mas não no primeiro horário", False),
+    ("Segunda, no primeiro horário", True),
+    ("Segunda, não no primeiro horário. Pode ser às 14h?", True),
+])
+async def test_first_slot_respects_customer_preference(agent, message, handoff):
+    decision = await agent.respond(message, history=[TODAY])
+    assert "segunda-feira, 07/12/2026" in decision.reply
+    assert bool(decision.handoff) == handoff
+    if handoff:
+        assert ("09:00" in decision.reply) == ("não" not in message)
+    if "14h" in message:
+        assert "14:00" in decision.reply

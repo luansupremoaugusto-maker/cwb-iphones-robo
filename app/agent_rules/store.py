@@ -833,10 +833,14 @@ def _has_visit_time_reference(text: str) -> bool:
         or re.search(r"\b(?:[01]?\d|2[0-3])\s*(?::\s*[0-5]\d|h(?:\s*[0-5]\d)?|horas)\b", normalized)
     )
 
+_FIRST_VISIT_SLOT_RE = re.compile(r"\b(?:no|para o|pro) primeiro horario\b|^primeiro horario[.!]?$")
+
+
 def _requests_first_visit_slot(text: str) -> bool:
-    return bool(
-        re.search(r"\b(?:no|para o|pro) primeiro horario\b|^primeiro horario[.!]?$", _normalize(text))
-    )
+    normalized = _normalize(text)
+    if re.search(r"\bnao\s+(?:(?:quero|posso|consigo)\s+)?(?:no|para o|pro) primeiro horario\b", normalized):
+        return False
+    return bool(_FIRST_VISIT_SLOT_RE.search(normalized))
 
 
 def _visit_time_for_request(text: str) -> str | None:
@@ -945,7 +949,7 @@ def _is_appointment_followup(text: str, history: list[dict[str, str]] | None) ->
         or _is_available_list_request(text)
         or _is_sealed_catalog_list_request(text)
         or _is_product_availability_request(text)
-        or (_is_store_hours_request(text) and not _requests_first_visit_slot(text))
+        or (_is_store_hours_request(text) and not _FIRST_VISIT_SLOT_RE.search(normalized))
         or _is_physical_store_request(text)
         or _agent._is_payment_methods_question(text)
     ):
