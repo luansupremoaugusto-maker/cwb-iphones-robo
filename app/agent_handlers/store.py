@@ -436,12 +436,13 @@ def _catalog_offer_policy_scope(
                     _normalize(query) for _, query, _ in _quoted_iphone_options(offer)
                     if context_models.intersection(_requested_iphone_model_keys(query))
                 ]
-                if not options:
-                    options = [
-                        _normalize(line) for line in offer.splitlines()
-                        if line.lower().count("r$") == 1
-                        and set(_requested_iphone_model_keys(line)) == context_models
-                    ]
+                # The installment parser requires capacity. A priced row can
+                # still establish warranty and charger policy without it.
+                options.extend(
+                    _normalize(line) for line in offer.splitlines()
+                    if line.lower().count("r$") == 1
+                    and context_models.intersection(_requested_iphone_model_keys(line))
+                )
                 policies = {
                     (_has_seminovo_reference(option), _has_explicit_sealed_condition(option))
                     for option in options

@@ -150,3 +150,17 @@ async def test_combined_policies_use_condition_of_selected_model(tmp_path, capac
     assert warranty in reply and charger in reply
     assert ("90 dias" in reply) != ("1 ano" in reply)
     assert ("cabo e fonte" in reply) != ("cabo original" in reply)
+
+
+@pytest.mark.asyncio
+async def test_selected_model_keeps_both_policies_when_one_offer_has_no_capacity(tmp_path):
+    response = await agent_for(tmp_path).respond(
+        "Qual a garantia do iPhone 14 Pro? Tem carregador?",
+        history=quote(
+            "• iPhone 14 Pro — 128 GB — SEMINOVO — R$ 2.900,00\n"
+            "• iPhone 14 Pro — capacidade não informada — LACRADO — R$ 3.900,00"
+        ),
+    )
+    reply = response.reply.lower()
+    assert "90 dias" in reply and "1 ano" in reply
+    assert "cabo e fonte" in reply and "cabo original" in reply
