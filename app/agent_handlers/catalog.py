@@ -1373,7 +1373,7 @@ async def _try_product_availability(
     )
     normalized_availability_text = _normalize(text)
     apple_watch_stock_request = (
-        requested_families == ("apple_watch",)
+        (requested_families == ("apple_watch",) or bool(requested_apple_watch_models))
         and bool(re.search(r"\bem estoque\b", normalized_availability_text))
         and not re.search(r"\bencomenda\b", normalized_availability_text)
     )

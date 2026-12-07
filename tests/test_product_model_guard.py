@@ -9615,3 +9615,12 @@ async def test_seminovo_price_then_owned_iphone_with_screen_defect(tmp_path):
     assert not appraisal.handoff
     assert not appraisal.product_references
     assert not appraisal.image_urls
+
+@pytest.mark.asyncio
+async def test_watch_stock_filter_applies_with_another_requested_family(tmp_path):
+    agent = _build_watch_agent(tmp_path, seminovos=[], sealed=_watch_sealed_catalog())
+    decision = await agent.respond("Tem Apple Watch SE 3 e iPad em estoque?")
+    assert "watch-se3" not in decision.product_references
+    assert "R$ 2.000,00" not in decision.reply
+    order = await agent.respond("Tem Apple Watch SE 3 por encomenda?")
+    assert order.product_references == ["watch-se3"]
