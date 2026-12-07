@@ -55,6 +55,8 @@ def test_bare_range_does_not_swallow_real_budgets(request_text, limit):
         "R$ 13 até 16",
         "13 até 16%",
         "Quais Apple Watches do 13 até o 16?",
+        "13 a 16 de dezembro",
+        "13 até 16 de março",
     ),
 )
 def test_unrelated_numbers_are_not_iphone_ranges(request_text):
@@ -68,6 +70,10 @@ def test_unrelated_numbers_are_not_iphone_ranges(request_text):
         ("Quero preços do 13 a 16", {13, 14, 15, 16}),
         ("Quais modelos do 13 até o 16?", {13, 14, 15, 16}),
         ("13 a 16", {13, 14, 15, 16}),
+        ("13 ao 16", {13, 14, 15, 16}),
+        ("13 até 16", {13, 14, 15, 16}),
+        ("13 a 16 de dezembro", set()),
+        ("13 até 16 de dezembro", set()),
         ("Quais modelos do 13 até o 16, até R$ 2.500?", {13, 14, 15}),
     ),
 )

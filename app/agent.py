@@ -3508,7 +3508,7 @@ class AgentService:
             from app.agent_handlers.store import _try_catalog_multiple_questions
 
             policy_history = [*(history or []), quoted_offer] if quoted_offer else history
-            multi_question_answer = _try_catalog_multiple_questions(self, text, policy_history)
+            multi_question_answer = await _try_catalog_multiple_questions(self, text, policy_history)
             if multi_question_answer is not None:
                 return protect_customer_decision(multi_question_answer)
 

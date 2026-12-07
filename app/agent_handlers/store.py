@@ -24,6 +24,7 @@ from app.agent import (
     _CATALOG_CONTEXT_ACKNOWLEDGEMENT_RE,
     _delivery_or_pickup_reply,
     _delivery_payment_reply,
+    _has_explicit_sealed_condition,
     _has_delivery_context,
     _has_product_reference,
     _has_sealed_reference,
@@ -42,6 +43,7 @@ from app.agent import (
     _is_delivery_quote_followup,
     _is_device_condition_question,
     _is_explicit_catalog_price_request,
+    _is_installment_rate_question,
     _is_payment_methods_question,
     _is_technical_assistance_request,
     _is_explicit_human_request,
@@ -69,6 +71,7 @@ from app.agent import (
     _visit_time_for_request,
     standalone_greeting,
 )
+from app.agent_rules.payments import _quoted_iphone_options
 from app.trade_in import (
     is_non_apple_trade_in_request,
     is_parts_buyback_request,
@@ -384,6 +387,7 @@ _CATALOG_FAQ_SPLIT_RE = re.compile(
     r"(?:voces\s+)?parcelam?\b|em\s+ate\s+quantas\b))"
 )
 _CAPA_RE = re.compile(r"\b(?:capinhas?|capas?|cases?|peliculas?|protetor(?:es)?\s+de\s+camera)\b")
+_OTHER_ACCESSORY_RE = re.compile(r"\b(?:peliculas?|protetor(?:es)?\s+de\s+camera)\b")
 _CHARGER_RE = re.compile(r"\b(?:carregador(?:es)?|fontes?|cabos?)\b")
 _INCLUDED_RE = re.compile(r"\b(?:tem|vem|acompanha\w*|inclui\w*|inclus\w*|brinde|gratis)\b")
 _GENERAL_INSTALLMENTS_RE = re.compile(
@@ -414,17 +418,37 @@ def _catalog_offer_policy_scope(
     text: str, history: list[dict[str, str]] | None,
 ) -> tuple[bool, bool] | None:
     normalized = _normalize(text)
-    context_models = _requested_iphone_model_keys(text)
+    context_models = set(_requested_iphone_model_keys(text))
     if _has_seminovo_reference(normalized) or _has_sealed_reference(normalized):
         return _has_seminovo_reference(normalized), _has_sealed_reference(normalized)
     for entry in reversed(history or []):
         if entry.get("role") != "assistant":
             continue
-        quote = _normalize(entry.get("content", ""))
+        offer = entry.get("content", "")
+        quote = _normalize(offer)
         if not (_has_product_reference(quote) and re.search(r"\br\$\s*\d", quote)):
             continue
-        if context_models and not set(context_models).issubset(_requested_iphone_model_keys(quote)):
-            break
+        if context_models:
+            if not context_models.issubset(_requested_iphone_model_keys(offer)):
+                break
+            if _has_seminovo_reference(quote) and _has_sealed_reference(quote):
+                options = [
+                    _normalize(query) for _, query, _ in _quoted_iphone_options(offer)
+                    if context_models.intersection(_requested_iphone_model_keys(query))
+                ]
+                if not options:
+                    options = [
+                        _normalize(line) for line in offer.splitlines()
+                        if line.lower().count("r$") == 1
+                        and set(_requested_iphone_model_keys(line)) == context_models
+                    ]
+                policies = {
+                    (_has_seminovo_reference(option), _has_explicit_sealed_condition(option))
+                    for option in options
+                }
+                if len(policies) == 1:
+                    return policies.pop()
+                return False, False
         # Stop at the most recent offer even when its condition is mixed or
         # absent. An older quote must not decide the new unit's coverage.
         return _has_seminovo_reference(quote), _has_sealed_reference(quote)
@@ -433,7 +457,7 @@ def _catalog_offer_policy_scope(
     return None
 
 
-def _try_catalog_multiple_questions(
+async def _try_catalog_multiple_questions(
     self, text: str, history: list[dict[str, str]] | None,
 ) -> AgentDecision | None:
     normalized = _normalize(text)
@@ -451,6 +475,7 @@ def _try_catalog_multiple_questions(
 
     intents: set[str] = set()
     asks_gift = False
+    asks_other_accessory = False
     for clause in _CATALOG_FAQ_SPLIT_RE.split(text):
         clause = _normalize(clause).strip(" .,:")
         if not clause or standalone_greeting(clause) or _CATALOG_CONTEXT_ACKNOWLEDGEMENT_RE.fullmatch(clause):
@@ -460,12 +485,15 @@ def _try_catalog_multiple_questions(
             clause_intents.add("condition")
         if _GENERAL_WARRANTY_RE.search(clause):
             clause_intents.add("warranty")
+        if _is_installment_rate_question(clause):
+            clause_intents.add("rates")
         if _INCLUDED_RE.search(clause):
             if _CHARGER_RE.search(clause):
                 clause_intents.add("charger")
             if _CAPA_RE.search(clause):
                 clause_intents.add("case")
                 asks_gift |= bool(re.search(r"\b(?:brinde|gratis|gratuit\w*)\b", clause))
+                asks_other_accessory |= bool(_OTHER_ACCESSORY_RE.search(clause))
         if _GENERAL_INSTALLMENTS_RE.fullmatch(clause):
             clause_intents.add("installments")
         elif _is_payment_methods_question(clause):
@@ -505,15 +533,19 @@ def _try_catalog_multiple_questions(
         ]
         replies.append(f"Carregador: {' '.join(charger_lines)}")
     if "case" in intents:
-        case_policy = (
-            self.faq.get("capinha_brinde") if asks_gift
-            else self.faq.get("capinhas")
-        )
-        replies.append(f"Capinha: {case_policy}")
+        case_topic = "capinhas"
+        if asks_gift:
+            case_topic = "acessorios_brinde" if asks_other_accessory else "capinha_brinde"
+        case_policy = self.faq.get(case_topic)
+        replies.append(f"Acessórios: {case_policy}")
     if "payment" in intents:
         replies.append(f"Pagamento: {self.faq.get('pagamento')}")
     elif "installments" in intents:
         replies.append(f"Parcelamento: {self.faq.get('parcelamento')}")
+    if "rates" in intents:
+        rates = await self._try_installment_rate_question(text, history)
+        if rates is not None:
+            replies.append(rates.reply)
     return AgentDecision(
         reply="\n\n".join(replies),
         handoff="condition" in intents,
