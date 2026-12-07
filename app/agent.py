@@ -3062,7 +3062,7 @@ class AgentService:
                 decision = await self._try_available_products(catalog_query)
                 if decision and previous_reply:
                     stock_section = decision.reply.partition("\n\n")[2]
-                    if stock_section and stock_section in previous_reply:
+                    if stock_section and stock_section in previous_reply.split("\n\n"):
                         return AgentDecision(
                             reply="No momento, esses são todos os iPhones seminovos disponíveis.",
                             confidence="high",
