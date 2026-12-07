@@ -94,6 +94,10 @@ _NORMAL_AND_SHARED_PRO_MAX_PATTERN = re.compile(
 )
 
 _IPHONE_RANGE_VARIANTS = r"pro\s+max|pro|max|plus|mini"
+_NAMED_MONTH_SUFFIX = re.compile(
+    r"\s+de\s+(?:janeiro|fevereiro|marco|abril|maio|junho|julho|"
+    r"agosto|setembro|outubro|novembro|dezembro)\b"
+)
 _IPHONE_MODEL_RANGE_PATTERN = re.compile(
     r"(?<!\w)(?:iphones?\s*)?(?P<start>1[0-9])"
     rf"(?:\s+(?P<start_variant>{_IPHONE_RANGE_VARIANTS}))?\s+"
@@ -116,6 +120,8 @@ def _closed_iphone_model_range(
     for match in _IPHONE_MODEL_RANGE_PATTERN.finditer(normalized):
         prefix = normalized[:match.start()]
         if re.search(r"\bdias?\s+$|r\$\s*$", prefix):
+            continue
+        if not has_iphone and _NAMED_MONTH_SUFFIX.match(normalized, match.end()):
             continue
         if not has_iphone and not (
             re.fullmatch(r"\s*(?:(?:de|do|da)\s+)?", prefix)
@@ -878,6 +884,16 @@ def _catalog_score(query: str, item: Any, *, match_price: bool = False) -> int:
 
     if item.source == "google_sheets":
         score += 80
+    if score <= 0 and item_family == "iphone":
+        closed_range = _closed_iphone_model_range(_normalize(query))
+        if closed_range is not None:
+            match, variant = closed_range
+            item_model = _model_key(item.name)
+            if item_model in {
+                (generation, variant)
+                for generation in range(int(match["start"]), int(match["end"]) + 1)
+            }:
+                score = 1
     return score
 
 

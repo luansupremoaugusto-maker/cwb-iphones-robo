@@ -101,3 +101,52 @@ async def test_explicit_whatsapp_quote_selects_the_used_offer(tmp_path):
     assert "90 dias" in response.reply and "cabo e fonte" in response.reply
     assert "1 ano" not in response.reply and "cartão de crédito" in response.reply
     assert not response.handoff
+
+
+@pytest.mark.asyncio
+async def test_keeps_interest_question_in_combined_reply(tmp_path):
+    response = await agent_for(tmp_path).respond(
+        "Tem carregador e capinha? Qual a garantia e os juros?",
+        history=quote("iPhone 14 Pro 128 GB seminovo por R$ 2.900,00."),
+    )
+    reply = response.reply.lower()
+    assert "cabo e fonte" in reply
+    assert "capinhas" in reply
+    assert "90 dias" in reply
+    assert "taxa de juros" in reply
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("accessory", ["película", "protetor de câmera"])
+async def test_combined_gift_question_answers_requested_accessory(tmp_path, accessory):
+    response = await agent_for(tmp_path).respond(
+        f"Tem carregador e {accessory} de brinde?",
+        history=quote("iPhone 14 Pro 128 GB seminovo por R$ 2.900,00."),
+    )
+    reply = response.reply.lower()
+    assert "cabo e fonte" in reply
+    assert accessory.split()[0] in reply
+    assert "separadamente por r$ 10,00" in reply
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("capacity", [" — 128 GB", ""])
+@pytest.mark.parametrize(
+    ("model", "warranty", "charger"),
+    [
+        ("13 Pro", "90 dias", "cabo e fonte"),
+        ("15 Pro", "1 ano", "cabo original"),
+    ],
+)
+async def test_combined_policies_use_condition_of_selected_model(tmp_path, capacity, model, warranty, charger):
+    response = await agent_for(tmp_path).respond(
+        f"Qual a garantia do iPhone {model}? Tem carregador?",
+        history=quote(
+            f"• iPhone 13 Pro{capacity} — SEMINOVO — R$ 2.200,00\n"
+            f"• iPhone 15 Pro{capacity} — LACRADO — R$ 5.000,00"
+        ),
+    )
+    reply = response.reply.lower()
+    assert warranty in reply and charger in reply
+    assert ("90 dias" in reply) != ("1 ano" in reply)
+    assert ("cabo e fonte" in reply) != ("cabo original" in reply)
