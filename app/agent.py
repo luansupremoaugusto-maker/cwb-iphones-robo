@@ -163,6 +163,17 @@ fontes. Não classifique compra de aparelho como avaliação/troca sem sinais de
 o cliente oferece um aparelho próprio. Se o pedido atual ainda puder ter mais de
 uma leitura plausível, marque needs_clarification e escreva uma pergunta curta em
 português brasileiro.
+
+Use catalog_product para o aparelho que o cliente quer comprar e trade_in_device
+para o aparelho próprio somente quando ele pedir avaliação agora. Se ele só quiser
+ver estoque antes de decidir sobre a troca, indique apenas catalog como intenção
+atual. Se ele pedir a avaliação somente se o aparelho desejado estiver disponível,
+marque trade_in_only_if_available. Use photo_product e installment_product para
+os aparelhos de cada pedido, mesmo que sejam diferentes. Preencha esses campos só com a identificação do
+produto, incluindo modelo, capacidade, cor e condição quando identificáveis.
+Quando o cliente corrigir uma cotação e pedir a mesma entrada, use a variante
+corrigida em installment_product e preserve os atributos compatíveis da cotação.
+Se houver duas referências plausíveis para um produto, peça esclarecimento.
 """.strip()
 
 
@@ -288,6 +299,38 @@ def _should_use_early_photo_installment_interpreter(
     return _is_photo_installment_simulation_request(text) and _should_use_turn_interpreter(
         text,
         history,
+    )
+
+
+def _is_grouped_photo_installment_request(text: str) -> bool:
+    return (
+        len([line for line in text.splitlines() if line.strip()]) > 1
+        and _is_explicit_photo_request(text)
+        and bool(re.search(r"\b(?:parcel\w*|simul\w*)\b", _normalize(text)))
+        and not _is_installment_rate_question(text)
+    )
+
+
+def _is_trade_in_catalog_conflict(text: str) -> bool:
+    normalized = _normalize(text)
+    return bool(
+        re.search(r"\b(?:mas|porem|se|caso|primeiro|por enquanto|na verdade)\b", normalized)
+        and re.search(r"\b(?:tem|tiver|disponivel|estoque|comprar)\b", normalized)
+        and (
+            is_trade_in_request(text)
+            or re.search(
+                r"\b(?:meu iphone|(?:eu )?tenho (?:um|o)|troca|trocar)\b", normalized
+            )
+        )
+        and not is_parts_buyback_request(text)
+    )
+
+
+def _is_same_entry_quote_correction(text: str) -> bool:
+    normalized = _normalize(text)
+    return bool(
+        re.search(r"\b(?:mesm[oa] (?:entrada|sinal)|(?:entrada|sinal) igual)\b", normalized)
+        and (_has_product_reference(normalized) or _requested_capacity_keys(normalized))
     )
 
 
@@ -2905,6 +2948,7 @@ class AgentService:
         *,
         form_completed: bool,
         form_already_sent: bool = False,
+        only_if_available: bool = False,
     ) -> AgentDecision:
         catalog_decision = await self._try_product_availability(
             catalog_request, report_unavailable_models=True, offer_other_models=False
@@ -2917,7 +2961,9 @@ class AgentService:
         follow_up = (
             TRADE_IN_NEGOTIATION_REPLY if form_completed else TRADE_IN_FORM
         )
-        include_follow_up = form_completed or not form_already_sent
+        include_follow_up = (form_completed or not form_already_sent) and (
+            not only_if_available or bool(catalog_decision and catalog_decision.product_references)
+        )
         return AgentDecision(
             reply=f"{catalog_reply}\n\n{follow_up}" if include_follow_up else catalog_reply,
             handoff=form_completed,
@@ -2931,6 +2977,103 @@ class AgentService:
             image_urls=(
                 catalog_decision.image_urls if catalog_decision is not None else []
             ),
+        )
+
+    async def _resolve_contextual_turn(
+        self,
+        text: str,
+        history: list[dict[str, str]] | None,
+        image_description: str | None,
+        *,
+        trade_conflict: bool,
+        quote_correction: bool,
+    ) -> AgentDecision | None:
+        interpretation = await self._interpret_turn(text, history, image_description)
+        if interpretation is None or interpretation.confidence == "low":
+            return None
+        if interpretation.needs_clarification:
+            question = (interpretation.clarification_question or "").strip()
+            return AgentDecision(reply=question, confidence="medium") if question else None
+        intents = set(interpretation.intents)
+        if trade_conflict:
+            product = interpretation.catalog_product
+            if not product or intents not in ({"catalog"}, {"catalog", "trade_in"}):
+                return None
+            if "trade_in" in intents:
+                if not interpretation.trade_in_device:
+                    return None
+                return await self._try_trade_in_with_catalog_target(
+                    f"Tem {product} disponível?",
+                    form_completed=False,
+                    form_already_sent=trade_in_em_andamento(history),
+                    only_if_available=interpretation.trade_in_only_if_available,
+                )
+            return await self._try_product_availability(
+                f"Tem {product} disponível?",
+                report_unavailable_models=True,
+                offer_other_models=False,
+            )
+
+        product = interpretation.installment_product
+        if "installments" not in intents or not product or not _has_product_reference(_normalize(product)):
+            return None
+        installment_query = f"Quanto fica parcelado o {product}?"
+        if quote_correction:
+            if intents != {"installments"}:
+                return None
+            capacities = _requested_capacity_keys(text)
+            if capacities and capacities != _requested_capacity_keys(product):
+                return None
+            models = _requested_iphone_model_keys(text)
+            if models and models != _requested_iphone_model_keys(product):
+                return None
+            entry = _extract_entry_amount(text)
+            for message in reversed((history or [])[-12:]):
+                if entry is not None:
+                    break
+                entry = _extract_entry_amount(message.get("content", ""))
+            if entry is None:
+                return AgentDecision(reply="Qual foi o valor da entrada que você quer manter?")
+            decision = await self._try_entry_installment(
+                f"{installment_query} Com entrada de {format_brl(entry)}.", None
+            )
+            return decision or AgentDecision(
+                reply=f"Ainda preciso confirmar a simulação de {product} com entrada de {format_brl(entry)}.",
+                confidence="medium",
+            )
+
+        photo_product = interpretation.photo_product
+        if intents != {"photos", "installments"} or not photo_product:
+            return None
+        photos = await self._try_product_photos(f"Me manda fotos de {photo_product}", None)
+        entry = _extract_entry_amount(text)
+        if entry is None:
+            installments = await self._try_full_installment_table(installment_query, None)
+        else:
+            installments = await self._try_entry_installment(
+                f"{installment_query} Com entrada de {format_brl(entry)}.", None
+            )
+        replies = [
+            photos.reply if photos else f"Ainda preciso confirmar as fotos de {photo_product}.",
+            installments.reply if installments else f"Ainda preciso confirmar as parcelas de {product}.",
+        ]
+        decisions = [decision for decision in (photos, installments) if decision is not None]
+        handoff = next((decision for decision in decisions if decision.handoff), None)
+        confidence = "medium"
+        if any(decision.confidence == "low" for decision in decisions):
+            confidence = "low"
+        elif len(decisions) == 2 and all(decision.confidence == "high" for decision in decisions):
+            confidence = "high"
+        return AgentDecision(
+            reply="\n\n".join(replies),
+            handoff=handoff is not None,
+            handoff_reason=handoff.handoff_reason if handoff else None,
+            confidence=confidence,
+            product_references=list(dict.fromkeys(
+                reference for decision in decisions
+                for reference in decision.product_references
+            )),
+            image_urls=photos.image_urls if photos else [],
         )
 
     async def respond(
@@ -3243,6 +3386,22 @@ class AgentService:
                 ),
                 confidence="high",
             )
+        quote_history = [*(history or []), quoted_offer] if quoted_offer else history
+        if self.turn_interpreter is not None:
+            trade_conflict = _is_trade_in_catalog_conflict(text)
+            quote_correction = bool(quote_history and _is_same_entry_quote_correction(text))
+            grouped_requests = _is_grouped_photo_installment_request(text)
+            if trade_conflict or quote_correction or grouped_requests:
+                early_interpreter_attempted = True
+                contextual = await self._resolve_contextual_turn(
+                    text,
+                    quote_history,
+                    image_description,
+                    trade_conflict=trade_conflict,
+                    quote_correction=quote_correction,
+                )
+                if contextual is not None:
+                    return protect_customer_decision(self._sanitize_image_urls(contextual))
         combined_catalog_request = (
             _combined_iphone_17_catalog_request(text, history)
             if not trade_in_em_andamento(history) and not _is_photo_request(text)
@@ -3692,7 +3851,8 @@ class AgentService:
             part.strip() for part in (text, image_description) if part and part.strip()
         )
         if (
-            self.turn_interpreter is not None
+            not early_interpreter_attempted
+            and self.turn_interpreter is not None
             and self.agent is not None
             and _should_use_early_photo_installment_interpreter(text, history)
         ):
@@ -3898,7 +4058,6 @@ class AgentService:
                     )
                 )
 
-        quote_history = [*(history or []), quoted_offer] if quoted_offer else history
         quoted_installments = await self._try_quoted_iphone_installments(text, quote_history)
         if quoted_installments is not None:
             return protect_customer_decision(quoted_installments)
