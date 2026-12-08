@@ -66,6 +66,60 @@ def build_rate_agent(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_watch_price_list_and_color_with_installment_interest(tmp_path):
+    agent = build_rate_agent(tmp_path)
+    agent.cache.sealed_cache.items = [
+        InventoryItem(
+            external_id=f"sheet:watch-se3-{size}",
+            name="Apple Watch SE 3",
+            category="Apple Watch",
+            capacity=f"{size} mm",
+            color=color,
+            price_brl=price,
+            condition="novo lacrado",
+            source="google_sheets",
+            search_text=f"apple watch se 3 {size}mm {color} novo lacrado",
+        )
+        for size, color, price in [(40, "Estelar", 2000), (44, "Meia-noite", 2200)]
+    ]
+    question = "gostaria de ver os preços dos apple watchs?"
+    listing = await agent.respond(question)
+    assert "R$ 2.200,00" in listing.reply
+    assert "por encomenda" in listing.reply.lower()
+
+    for offer in (
+        listing.reply,
+        "Apple Watch disponíveis\n**Novos lacrados**\n"
+        "• Series 12 46 mm — R$ 3.400\n• SE 3 44 mm — R$ 2.200\n"
+        "• SE 3 40 mm — R$ 2.000\n• Ultra 2 49 mm — R$ 3.630",
+    ):
+        decision = await agent.respond(
+            "o se de 44 é que cor? e parcelado fica  quanto de juros?",
+            history=[
+                {"role": "user", "content": question},
+                {"role": "assistant", "content": offer},
+            ],
+        )
+        assert not decision.handoff
+        assert "Apple Watch SE 3 44 mm" in decision.reply
+        assert "Meia-noite" in decision.reply
+        assert "Estelar" not in decision.reply
+        assert "Preço à vista: R$ 2.200,00" in decision.reply
+        assert "juros da máquina" in decision.reply
+        assert all(f"\n{count}x de " in decision.reply for count in range(1, 19))
+        assert "Qual modelo" not in decision.reply
+
+    agent.cache.sealed_cache.items.pop()
+    unavailable = await agent.respond(
+        "o se de 44 é que cor? e parcelado fica quanto de juros?",
+        history=[{"role": "assistant", "content": listing.reply}],
+    )
+    assert "Não consegui confirmar as cores e o preço atual do Apple Watch SE 3 44 mm" in unavailable.reply
+    assert "Estelar" not in unavailable.reply
+    assert "18x de" not in unavailable.reply
+
+
+@pytest.mark.asyncio
 async def test_no_interest_installment_followup_explains_machine_fee(tmp_path):
     agent = build_empty_agent(tmp_path)
 

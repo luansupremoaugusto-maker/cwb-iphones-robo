@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+from app.adapters.catalog_cache import (
+    _matches_requested_apple_watch_model,
+    _requested_apple_watch_model_keys,
+    _split_colors,
+)
 from app.agent import (
     AgentDecision,
     Any,
@@ -77,6 +82,7 @@ from app.agent_rules.payments import (
     _quoted_iphone_options,
     _recent_priced_catalog_options,
 )
+from app.installments import simulate_installment_table
 
 
 def _condition_unavailable_installment_decision(
@@ -166,6 +172,81 @@ async def _try_quoted_iphone_installments(
     return AgentDecision(reply=f"{intro}\n{details}", confidence="high")
 
 
+async def _try_watch_color_and_installments(
+    self, text: str, history: list[dict[str, str]] | None
+) -> AgentDecision | None:
+    normalized = _normalize(text)
+    if not re.search(r"\b(?:que|qual|quais)\s+(?:a\s+)?cor(?:es)?\b", normalized):
+        return None
+    families = _catalog_families(text)
+    if families and families != ("apple_watch",):
+        return None
+    models = _requested_apple_watch_model_keys(text, allow_bare=True)
+    if not models:
+        short = re.search(r"\b(se|series|ultra)\s+de\s+(\d{2})(?:\s*mm)?\b", normalized)
+        if not short:
+            return None
+        family, size = short.groups()
+        offer = next(
+            (entry["content"] for entry in reversed(history or []) if entry.get("role") == "assistant"),
+            "",
+        )
+        if _catalog_families(offer) != ("apple_watch",) or "R$" not in offer:
+            return None
+        offered_models = set()
+        for line in offer.splitlines():
+            if "R$" not in line:
+                continue
+            sizes = re.findall(r"\b(\d{2})\s*mm\b", _normalize(line))
+            if sizes != [size]:
+                continue
+            for model_family, generation, _ in _requested_apple_watch_model_keys(
+                line, allow_bare=True
+            ):
+                if model_family == family and generation:
+                    offered_models.add((family, generation, size))
+        models = tuple(offered_models)
+    if len(models) != 1 or not models[0][1] or not models[0][2]:
+        return None
+    family, generation, size = models[0]
+    model_name = {"se": "SE", "series": "Series", "ultra": "Ultra"}[family]
+    label = f"Apple Watch {model_name} {generation} {size} mm"
+    try:
+        candidates = await self.cache.search(label, limit=300)
+    except Exception:
+        candidates = []
+    items = [
+        item for item in candidates
+        if _catalog_families(item.name) == ("apple_watch",)
+        and _matches_requested_apple_watch_model(models, item)
+    ]
+    if not items:
+        return AgentDecision(
+            reply=f"Não consegui confirmar as cores e o preço atual do {label} no catálogo.",
+            confidence="medium",
+        )
+    colors = list(dict.fromkeys(color for item in items for color in _split_colors(item)))
+    details = (
+        f"Cores cadastradas para o {label}: {', '.join(colors)}."
+        if colors else f"A cor do {label} não está informada no catálogo."
+    )
+    if all(item.source == "google_sheets" for item in items):
+        details += " As opções lacradas da planilha são por encomenda."
+    prices = {item.price_brl for item in items}
+    if None in prices or len(prices) != 1:
+        followup = (
+            "Qual opção você quer simular? O preço varia conforme a opção."
+            if len(prices - {None}) > 1
+            else "Preciso confirmar o preço da opção antes de simular o parcelamento."
+        )
+        return AgentDecision(reply=f"{details}\n\n{followup}", confidence="medium")
+    table = format_installment_table(simulate_installment_table(items[0]))
+    return AgentDecision(
+        reply=f"{details}\n\nO total de cada opção já inclui os juros da máquina.\n\n{table}",
+        confidence="high",
+    )
+
+
 async def _try_installment_rate_question(
     self,
     text: str,
@@ -188,6 +269,14 @@ async def _try_installment_rate_question(
         )
     if not _is_installment_rate_question(text):
         return None
+    if (
+        not _is_no_interest_installment_question(text)
+        and not _is_boleto_payment_request(text)
+        and _extract_entry_amount(text) is None
+    ):
+        watch = await _try_watch_color_and_installments(self, text, history)
+        if watch is not None:
+            return watch
     if _is_specific_installment_request(text) and not _is_no_interest_installment_question(text):
         specific = await self._try_specific_installment(text, history)
         if specific is not None:

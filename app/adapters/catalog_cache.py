@@ -277,7 +277,7 @@ _CATALOG_FAMILY_PATTERNS = (
     ("ipad", r"\bipads?\b"),
     ("macbook", r"\bmac(?:books?)?\b"),
     ("airpods", r"\bairpods?\b|\bair pods\b"),
-    ("apple_watch", r"\bapple watch\b"),
+    ("apple_watch", r"\bapple watch(?:es|s)?\b"),
 )
 
 
