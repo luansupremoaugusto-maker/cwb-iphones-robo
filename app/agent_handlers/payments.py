@@ -98,6 +98,9 @@ def _condition_unavailable_installment_decision(
 async def _try_quoted_iphone_installments(
     self, text: str, history: list[dict[str, str]] | None
 ) -> AgentDecision | None:
+    if _is_half_pix_installment_request(text):
+        return None
+
     quoted_offer = history[-1] if history and history[-1].get("whatsapp_quote") == "true" else None
     selection = _quoted_iphone_installment_request(text, history[:-1] if quoted_offer else history)
     if (
@@ -1140,23 +1143,47 @@ async def _compare_entry_on_quoted_units(
     return AgentDecision(reply=f"{intro}\n\n" + "\n".join(dict.fromkeys(lines)), confidence="high")
 
 
-async def _try_half_pix_installment(
-    self, text: str, history: list[dict[str, str]] | None
-) -> AgentDecision | None:
+_HALF_PIX_MODEL_PROMPT = "Qual aparelho você quer simular?"
+
+
+def _is_half_pix_installment_request(text: str) -> bool:
     normalized = _normalize(text)
     pix_half = r"\b(?:metade|50\s*%)\s*(?:(?:no|em|via|por)\s+)?pix\b"
     card_half = (
         r"\b(?:metade|50\s*%|(?:o\s+)?(?:restante|resto|saldo))\s*"
         r"(?:(?:no|em)\s+)?cartao\b(?!\s+(?:(?:de\s+)?debito|senff)\b)"
     )
-    if (
-        not re.search(pix_half, normalized)
-        or not re.search(card_half, normalized)
-        or _is_payment_link_request(text)
-        or _is_boleto_payment_request(text)
+    return bool(
+        re.search(pix_half, normalized)
+        and re.search(card_half, normalized)
+        and not _is_payment_link_request(text)
+        and not _is_boleto_payment_request(text)
+    )
+
+
+async def _try_half_pix_installment(
+    self, text: str, history: list[dict[str, str]] | None
+) -> AgentDecision | None:
+    if not _is_half_pix_installment_request(text) and not (
+        history
+        and len(history) >= 2
+        and history[-1].get("role") == "assistant"
+        and history[-1].get("content", "").rstrip().endswith(_HALF_PIX_MODEL_PROMPT)
+        and history[-2].get("role") == "user"
+        and _is_half_pix_installment_request(history[-2].get("content", ""))
+        and _has_installment_product_context(text)
+        and _extract_entry_amount(text) is None
+        and not _is_payment_link_request(text)
+        and not _is_boleto_payment_request(text)
     ):
         return None
 
+    if (
+        history
+        and history[-1].get("whatsapp_quote") == "true"
+        and _has_installment_product_context(history[-1].get("content", ""))
+    ):
+        history = history[-1:]
     query = _installment_context_query(text, history)
     explanation = (
         "Você pode pagar metade do preço à vista no Pix. Os juros da máquina incidem "
@@ -1192,7 +1219,7 @@ async def _try_half_pix_installment(
             confidence="medium",
         )
     return AgentDecision(
-        reply=f"{explanation} Qual aparelho você quer simular?",
+        reply=f"{explanation} {_HALF_PIX_MODEL_PROMPT}",
         confidence="high",
     )
 

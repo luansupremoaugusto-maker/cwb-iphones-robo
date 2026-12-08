@@ -42,16 +42,20 @@ from app.agent import (
 
 def _is_monthly_pix_request(text: str) -> bool:
     normalized = _normalize(text)
+    if not re.search(r"\bpix\b", normalized):
+        return False
+    if re.search(r"\bparcel\w*\s+(?:no|via|pelo|por)\s+pix\b", normalized):
+        return True
+    if re.search(
+        r"\b(?:restante|resto|saldo)\s+(?:no|em)\s+cartao\b",
+        normalized,
+    ) and _extract_entry_amount(text) is not None:
+        return False
     return bool(
-        re.search(r"\bpix\b", normalized)
-        and (
-            re.search(r"\bparcel\w*\s+(?:no|via|pelo|por)\s+pix\b", normalized)
-            or (
-                re.search(r"\b(?:parcel\w*|pag(?:ar|ando|amento))\b", normalized)
-                and re.search(r"\b(?:por mes|todo mes|todo dia\s+\d{1,2}|mensal\w*)\b", normalized)
-            )
-        )
+        re.search(r"\b(?:parcel\w*|pag(?:ar|ando|amento))\b", normalized)
+        and re.search(r"\b(?:por mes|todo mes|todo dia\s+\d{1,2}|mensal\w*)\b", normalized)
     )
+
 
 def _is_card_limit_objection(text: str) -> bool:
     return bool(re.search(

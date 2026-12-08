@@ -1454,11 +1454,10 @@ def _is_store_buyback_question(text: str) -> bool:
     # In "na compra de um iPhone" or "para compra iPhone 17", compra is a
     # noun describing the customer's purchase, not a verb asking whether the
     # store buys a device.
-    customer_purchase_context = re.search(
+    customer_purchase_phrase = re.compile(
         r"\b(?:(?:na|em|para|pra|pela|por)\s+|(?:um|uma|a)\s+)?"
         r"compra\s+(?:de|do|da|dum|duma)\b"
         r"|\b(?:para|pra)\s+compra\s+(?=(?:um\s+)?iphone\b)",
-        text,
         flags=re.IGNORECASE,
     )
     customer_buying_at_store = re.search(
@@ -1467,23 +1466,22 @@ def _is_store_buyback_question(text: str) -> bool:
         text,
         flags=re.IGNORECASE,
     )
-    verb_first = re.search(
+    buyback_verb = re.compile(
         r"\b(?:compram|compra|pegam|pegm|pegem|peguem|pegaria|pegariam|aceitam|recebem|avaliam)\b.{0,45}\b"
         r"(?:algum(?:a|s|as)?|produto(?:s)?|iphone|ipad|macbook|apple\s+watch|"
         r"airpods?|celular(?:es)?|aparelho(?:s)?|usad(?:o|a)s?|"
         r"seminov(?:o|a)s?)\b",
-        text,
         flags=re.IGNORECASE,
     )
-    explicit_device_buyback_after_purchase = bool(
-        customer_purchase_context
-        and verb_first
-        and verb_first.re.search(text, customer_purchase_context.end())
+    purchase_segments = customer_purchase_phrase.split(text)
+    verb_first = next(
+        (match for segment in purchase_segments if (match := buyback_verb.search(segment))),
+        None,
     )
     if (
-        customer_purchase_context
+        len(purchase_segments) > 1
         and not _has_personal_device_reference(text)
-        and not explicit_device_buyback_after_purchase
+        and verb_first is None
     ):
         buyback_context = None
     else:

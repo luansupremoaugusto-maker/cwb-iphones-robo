@@ -636,3 +636,56 @@ async def test_half_pix_and_credit_uses_only_card_balance_after_service_followup
 
     no_product = await agent.respond("Se eu pagar 50% no Pix e 50% no cartão de crédito?")
     assert "Qual aparelho você quer simular?" in no_product.reply
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "scenario",
+    ["quoted", "quoted_with_installment_question", "model_followup", "monthly_balance"],
+)
+async def test_pix_entry_preserves_requested_card_balance(tmp_path, scenario):
+    item = product()
+    settings = Settings(google_sheets_enabled=False)
+    cache = StoreCatalogCache(
+        FakeMercadoClient([item]), settings, cache_path=tmp_path / "inventory.json"
+    )
+    cache.items = [item]
+    cache.last_refresh = time.time()
+    agent = AgentService(cache, FAQStore(settings.faq_file), settings, offline=True)
+    offer = "iPhone 17 — 256 GB — NOVO LACRADO — R$ 5.700,00"
+
+    if scenario == "monthly_balance":
+        decision = await agent.respond(
+            "Com R$ 1.000 de entrada no Pix, quanto fica por mês parcelando o restante no cartão?",
+            history=[{"role": "assistant", "content": offer}],
+        )
+        assert "Entrada à vista: R$ 1.000,00" in decision.reply
+        assert "Saldo restante para parcelar: R$ 4.700,00" in decision.reply
+        expected = simulate_installment_with_entry(item, 1000, 12)
+        assert f"12x de {format_brl(expected['valor_parcela_brl'])}" in decision.reply
+        return
+
+    if scenario.startswith("quoted"):
+        request = "Metade no Pix e metade no cartão em 12x?"
+        if scenario == "quoted_with_installment_question":
+            request += " Quanto fica?"
+        decision = await agent.respond(
+            request,
+            history=[{"role": "assistant", "content": offer, "whatsapp_quote": "true"}],
+        )
+    else:
+        request = "50% no Pix e 50% no cartão de crédito?"
+        prompt = await agent.respond(request)
+        assert "Qual aparelho você quer simular?" in prompt.reply
+        decision = await agent.respond(
+            "iPhone 17 256 GB",
+            history=[
+                {"role": "user", "content": request},
+                {"role": "assistant", "content": prompt.reply},
+            ],
+        )
+
+    assert "Entrada no PIX: R$ 2.850,00" in decision.reply
+    assert "Saldo no cartão antes dos juros: R$ 2.850,00" in decision.reply
+    expected = simulate_installment_with_entry(item, 2850, 12)
+    assert f"12x de {format_brl(expected['valor_parcela_brl'])}" in decision.reply
