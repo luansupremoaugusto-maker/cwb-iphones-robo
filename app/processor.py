@@ -474,6 +474,8 @@ class MessageProcessor:
             return
 
         combined_text = "\n".join(text_parts).strip()
+        if not image_descriptions and re.fullmatch(r"[.\s]+", combined_text):
+            return
         reference_id = next(
             (
                 reference

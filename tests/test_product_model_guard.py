@@ -368,6 +368,40 @@ async def test_returning_customer_gets_complete_iphone_stock_and_used_followup(t
     assert "iPad" not in used_catalog.reply
     assert not used_catalog.handoff
 
+    fragmented_request = "Tudo certo?\nGostaria de saber como sao os iphones de voces\nUsados"
+    fragmented_catalog = await agent.respond(
+        fragmented_request,
+        history=[
+            {"role": "user", "content": "Oi"},
+            {"role": "assistant", "content": "Oi! 😊 Como posso te ajudar?"},
+        ],
+    )
+    assert all(price in fragmented_catalog.reply for price in used_prices)
+    assert "garantia de 90 dias" in fragmented_catalog.reply
+    assert "por encomenda" not in fragmented_catalog.reply
+    assert "iPad" not in fragmented_catalog.reply
+    assert not fragmented_catalog.handoff
+    extra_options = await agent.respond(
+        "Queria saber quais mais vc tem",
+        history=[
+            {"role": "user", "content": fragmented_request},
+            {
+                "role": "assistant",
+                "content": (
+                    "Encontrei estas opções de IPHONE 16 PRO MAX disponíveis:\n"
+                    "• IPHONE 16 PRO MAX — PRETO — 256GB — SEMINOVO — R$ 5.170,00"
+                ),
+            },
+            {"role": "user", "content": ".\n."},
+        ],
+    )
+    assert all(price in extra_options.reply for price in used_prices)
+    assert "por encomenda" not in extra_options.reply
+    assert "iPad" not in extra_options.reply
+    exact_model = await agent.respond("Tem iPhone 16 Pro Max usado?")
+    assert used_prices[0] in exact_model.reply
+    assert all(price not in exact_model.reply for price in used_prices[1:])
+
     used_history.extend([
         {"role": "user", "content": used_request},
         {"role": "assistant", "content": used_catalog.reply},
