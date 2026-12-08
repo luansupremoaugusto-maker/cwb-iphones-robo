@@ -51,6 +51,11 @@ class TurnInterpretation(BaseModel):
         ]
     ] = Field(default_factory=list)
     current_request: str = ""
+    catalog_product: str | None = None
+    trade_in_device: str | None = None
+    trade_in_only_if_available: bool = False
+    photo_product: str | None = None
+    installment_product: str | None = None
     future_or_hypothetical_interest: list[str] = Field(default_factory=list)
     rejected_suggestions: list[str] = Field(default_factory=list)
     needs_clarification: bool = False
