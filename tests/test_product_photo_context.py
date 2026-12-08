@@ -9,7 +9,7 @@ from app.agent import AgentService, PRODUCT_PHOTO_HANDOFF_REASON
 from app.config import Settings
 from app.faq import FAQStore
 from app.schemas import InventoryItem
-from app.trade_in import is_photo_offer_confirmation
+from app.trade_in import TRADE_IN_FORM, is_photo_offer_confirmation, is_trade_in_request
 
 
 class EmptyMercadoClient:
@@ -2493,3 +2493,59 @@ async def test_photo_question_after_two_alternative_models_sends_both_offered_ph
     assert "iphone 16" in decision.reply.lower()
     assert "iphone 16 pro max" in decision.reply.lower()
     assert "não localizei esse produto seminovo" not in decision.reply.lower()
+
+
+@pytest.mark.asyncio
+async def test_photos_and_details_then_catalog_screenshot_and_trade_in(tmp_path):
+    agent = _build_agent(tmp_path)
+    product = InventoryItem(
+        external_id="16pm-desert",
+        name="IPHONE 16 PRO MAX",
+        category="Celular",
+        capacity="256GB",
+        color="TITÂNIO DESERTO",
+        condition="SEMINOVO",
+        availability="Disponível para venda",
+        quantity=1,
+        price_brl=4950.0,
+        battery_health=89,
+        search_text="iphone 16 pro max 256gb titanio deserto seminovo",
+        photo_urls=["https://photos.example/16-pro-max-desert.jpg"],
+    )
+    agent.cache.items.append(product)
+    request = "Olá tudo bem?\n\nGostaria de mais fotos e informações do iPhone 16 pro max"
+    first = await agent.respond(request)
+    assert first.image_urls == product.photo_urls, first
+    assert first.product_references == [product.external_id]
+    assert "4.950" in first.reply and "89%" in first.reply
+    photos_only = await agent.respond("Gostaria de mais fotos do iPhone 16 Pro Max")
+    assert photos_only.image_urls == product.photo_urls
+    assert "4.950" not in photos_only.reply
+
+    history = [
+        {"role": "user", "content": request},
+        {"role": "assistant", "content": first.reply},
+    ]
+    screenshot = (
+        "Seminovos disponíveis. iPhone 16 Pro 128 GB titânio preto, bateria 88%, R$ 4.360. "
+        "iPhone 16 Pro 256 GB titânio branco, bateria 96%, R$ 4.900. "
+        "iPhone 16 Pro Max 256 GB titânio deserto, bateria 89%, R$ 4.900."
+    )
+    image_reply = await agent.respond("", history, image_description=screenshot)
+    assert image_reply.product_references == [product.external_id]
+    assert "4.950" in image_reply.reply
+    assert "4.900" not in image_reply.reply
+    assert "4.360" not in image_reply.reply
+    assert not image_reply.image_urls
+
+    for reply in (image_reply.reply, "Você gostaria de mais informações sobre algum dos modelos da imagem?"):
+        following_history = history + [
+            {"role": "user", "content": f"Descricao visual da imagem recebida: {screenshot}"},
+            {"role": "assistant", "content": reply},
+        ]
+        trade = await agent.respond("Pega 13 como parte de pagamento?", following_history)
+        assert trade.reply == TRADE_IN_FORM
+        assert not trade.image_urls and not trade.product_references and not trade.handoff
+
+    assert not is_trade_in_request("Pega 13x como parte de pagamento?")
+    assert not is_trade_in_request("Pega R$ 1300 como parte de pagamento?")

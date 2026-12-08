@@ -1695,6 +1695,14 @@ def is_trade_in_request(text: str | None) -> bool:
         return False
     if _NEGATION_RE.search(normalized):
         return False
+    if re.fullmatch(
+        r"(?:(?:voces|vcs|a loja) )?(?:pegam?|aceitam?|recebem?) "
+        r"(?:(?:o|um|meu) )?(?:iphone )?(?:[6-9]|1[0-9])"
+        r"(?: pro max| pro| plus| mini| air| e)? "
+        r"(?:como )?parte (?:de|do) pagamento[.!?]*",
+        normalized,
+    ):
+        return True
     if _PERSONAL_PHONE_EXCHANGE_RE.fullmatch(normalized.rstrip(".!? ")):
         return True
     if re.search(r"\b(?:nao quero|so quero|s[oó] quero)\s+comprar\b", normalized):

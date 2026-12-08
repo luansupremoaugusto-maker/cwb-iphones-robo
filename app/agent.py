@@ -2548,9 +2548,10 @@ def _recent_photographed_product(
     for entry in reversed((history or [])[-12:]):
         content = _normalize(entry.get("content", ""))
         if entry.get("role") == "assistant":
-            photo = re.fullmatch(r"claro! seguem as fotos do (.+)\.", content)
-            if photo and len(_requested_iphone_model_keys(photo[1])) == 1:
-                return photo[1]
+            for line in reversed(entry.get("content", "").splitlines()):
+                photo = re.fullmatch(r"claro! seguem as fotos do (.+)\.", _normalize(line))
+                if photo and len(_requested_iphone_model_keys(photo[1])) == 1:
+                    return photo[1]
         elif _is_explicit_photo_request(content):
             break
     return None
@@ -3527,6 +3528,38 @@ class AgentService:
                 reply=f"{rates}\n\n{followup}",
                 confidence="high",
             )
+        if (
+            image_description
+            and not text.strip()
+            and _has_seminovo_reference(_normalize(image_description))
+        ):
+            # A catalog screenshot can confirm the model discussed in the photo
+            # request. Look up that card in current stock, without resending photos.
+            photographed_product = _recent_photographed_product(history)
+            if photographed_product:
+                models = _requested_iphone_model_keys(photographed_product)
+                latest_requested_models = next(
+                    (
+                        requested
+                        for entry in reversed(history or [])
+                        if entry.get("role") == "user"
+                        and not _is_image_history_entry(entry.get("content", ""))
+                        and (requested := _requested_iphone_model_keys(entry.get("content", "")))
+                    ),
+                    (),
+                )
+                segments = _visual_iphone_model_segments(image_description).get(models[0], ())
+                if len(segments) == 1 and latest_requested_models == models:
+                    product_query = _visual_catalog_search_query(
+                        segments[0], list(getattr(self.cache, "items", []) or [])
+                    )
+                    decision = await self._try_product_availability(
+                        f"Tem {product_query or photographed_product} seminovo disponível?",
+                        report_unavailable_models=True,
+                        offer_other_models=False,
+                    )
+                    if decision is not None:
+                        return protect_customer_decision(decision)
         stock_image_description = image_description
         if stock_image_description is None:
             previous_customer_message = next(
@@ -3910,14 +3943,24 @@ class AgentService:
                 catalog_request_text,
                 history,
             )
-            catalog_requested = catalog_price_cue and _is_explicit_catalog_price_request(
-                catalog_context_query
+            catalog_details_requested = bool(
+                re.search(
+                    r"\b(?:fotos?|imagens?)\s+e\s+(?:mais\s+)?(?:informacoes|detalhes)\b",
+                    _normalize(text),
+                )
+                and _has_product_reference(_normalize(catalog_context_query))
+            )
+            catalog_requested = catalog_details_requested or (
+                catalog_price_cue and _is_explicit_catalog_price_request(catalog_context_query)
             )
             catalog_decision = (
                 await self._try_product_availability(
-                    catalog_request_text,
+                    f"{catalog_request_text}\nQual o preço e a disponibilidade?"
+                    if catalog_details_requested
+                    else catalog_request_text,
                     history=history,
                     image_description=image_description,
+                    offer_other_models=not catalog_details_requested,
                 )
                 if catalog_requested
                 else None
