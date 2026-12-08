@@ -3058,7 +3058,14 @@ class AgentService:
                 )
             catalog_query = None
             previous_reply = ""
-            if re.fullmatch(
+            used_condition = re.fullmatch(
+                r"(?:tudo (?:certo|bem)[,.!? ]+)?"
+                r"(?:(?:gostaria de|queria|quero) saber )?"
+                r"como sao os iphones(?: de voces)?[,.!? ]+"
+                r"(?:usados|semi[ -]?novos)[.!?]*",
+                normalized_text,
+            )
+            if used_condition or re.fullmatch(
                 r"(?:(?:oi|ola|opa)[,.!? ]+)?(?:tudo bem[,.!? ]+)?"
                 r"(?:(?:(?:gostaria|queria) de|quero) saber se )?"
                 r"(?:(?:voce|voces|vc|vcs|a loja) )?"
@@ -3079,8 +3086,10 @@ class AgentService:
                     else ""
                 )
                 catalog_query = f"Quais modelos de iPhone{condition} estão disponíveis?"
-            elif re.fullmatch(
-                r"(?:tem|teria) mais (?:algum|outro) (?:iphone )?semi\s*novo[.!?]*",
+            elif more_iphones := re.fullmatch(
+                r"(?:(?P<used>(?:tem|teria) mais (?:algum|outro) (?:iphone )?semi\s*novo)"
+                r"|(?:(?:queria|gostaria de|quero) saber )?"
+                r"quais mais (?:voce |voces |vc |vcs )?tem)[.!?]*",
                 normalized_text,
             ):
                 previous_reply = next(
@@ -3092,8 +3101,10 @@ class AgentService:
                     "",
                 )
                 previous_context = _normalize(previous_reply)
-                if re.search(r"\biphone\b", previous_context) and _has_seminovo_reference(
-                    previous_context
+                if (
+                    re.search(r"\biphone\b", previous_context)
+                    and _has_seminovo_reference(previous_context)
+                    and (more_iphones["used"] or not _has_sealed_reference(previous_context))
                 ):
                     catalog_query = "Quais iPhones seminovos estão disponíveis?"
             if catalog_query and not trade_in_em_andamento(history):
@@ -3104,6 +3115,12 @@ class AgentService:
                         return AgentDecision(
                             reply="No momento, esses são todos os iPhones seminovos disponíveis.",
                             confidence="high",
+                        )
+                if decision and used_condition:
+                    warranty = self.faq.get("garantia_seminovos")
+                    if warranty:
+                        decision = decision.model_copy(
+                            update={"reply": f"{warranty}\n\n{decision.reply}"}
                         )
                 return protect_customer_decision(
                     decision

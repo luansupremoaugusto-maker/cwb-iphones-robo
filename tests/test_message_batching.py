@@ -61,8 +61,15 @@ async def test_processor_calls_agent_once_and_sends_one_reply_for_batch():
             ]
         )
         assert calls == ["Oi\nQuero um iPhone 15"]
+        await runtime.processor.process_batch(
+            [
+                {"messageId": "b3", "phone": "5511888888888", "text": {"message": "."}},
+                {"messageId": "b4", "phone": "5511888888888", "text": {"message": "."}},
+            ]
+        )
+        assert calls == ["Oi\nQuero um iPhone 15"]
         history = runtime.repository.recent_messages("5511888888888", limit=10)
-        assert [item["role"] for item in history].count("user") == 2
+        assert [item["role"] for item in history].count("user") == 4
         assert [item["role"] for item in history].count("assistant") == 1
     finally:
         await runtime.aclose()
