@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from app.adapters.catalog_cache import _catalog_color_key
 from app.agent import (
     Any,
     _MODEL_PATTERN,
@@ -833,21 +834,6 @@ def _is_catalog_color_either_or_request(
             in zip(color_spans, color_spans[1:])
         )
     return False
-
-def _catalog_color_key(value: Any) -> str:
-    normalized = _normalize(str(value or ""))
-    normalized = re.sub(r"[^\w]+", " ", normalized, flags=re.UNICODE)
-    aliases = {
-        "amarela": "amarelo",
-        "branca": "branco",
-        "dourada": "dourado",
-        "prata": "prateado",
-        "prateada": "prateado",
-        "preta": "preto",
-        "roxa": "roxo",
-        "vermelha": "vermelho",
-    }
-    return " ".join(aliases.get(word, word) for word in normalized.split())
 
 def _item_matches_catalog_colors(item: Any, requested_colors: tuple[str, ...]) -> bool:
     raw_colors = getattr(item, "color", None) or getattr(item, "colors", None)

@@ -1369,6 +1369,36 @@ async def test_installment_followup_uses_current_condition_not_previous_table(
     assert f"R$ {other_condition_price}" not in decision.reply
 
 
+
+@pytest.mark.asyncio
+async def test_installment_followup_resolves_silver_color_alias(tmp_path):
+    cache, settings = build_cache(tmp_path)
+    cache.items = [
+        InventoryItem(
+            external_id="iphone-17-pro-max-silver",
+            name="IPHONE 17 PRO MAX",
+            category="Celular",
+            capacity="256 GB",
+            color="PRATA",
+            condition="SEMINOVO",
+            availability="Disponivel para venda",
+            quantity=1,
+            price_brl=7040,
+            search_text="iphone 17 pro max prata 256 gb celular seminovo",
+        )
+    ]
+    cache.last_refresh = time.time()
+    agent = AgentService(cache, FAQStore(settings.faq_path), settings, offline=True)
+    decision = await agent.respond(
+        "Como fica o parcelamento do seminovo prata?",
+        history=[{
+            "role": "assistant",
+            "content": "iPhone 17 Pro Max 256 GB seminovo prata por R$ 7.040,00.",
+        }],
+    )
+    assert "Preço à vista: R$ 7.040,00" in decision.reply
+    assert "12x de R$" in decision.reply
+
 @pytest.mark.parametrize(
     "message",
     ["Quanto fica em 10x?", "Consegue simular em até 10x?"],

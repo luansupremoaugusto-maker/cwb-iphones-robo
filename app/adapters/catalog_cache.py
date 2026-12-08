@@ -34,6 +34,21 @@ def _score_text(value: Any) -> str:
     return re.sub(r"[^a-z0-9]+", " ", _normalize(str(value or ""))).strip()
 
 
+def _catalog_color_key(value: Any) -> str:
+    normalized = _score_text(value)
+    aliases = {
+        "amarela": "amarelo",
+        "branca": "branco",
+        "dourada": "dourado",
+        "prata": "prateado",
+        "prateada": "prateado",
+        "preta": "preto",
+        "roxa": "roxo",
+        "vermelha": "vermelho",
+    }
+    return " ".join(aliases.get(word, word) for word in normalized.split())
+
+
 _INSTALLMENT_CONDITION_OVERRIDE_RE = re.compile(
     r"(?im)^\s*__installment_condition_override__\s*:\s*(used|sealed)\s*$"
 )
@@ -1519,12 +1534,15 @@ class StoreCatalogCache(InventoryCache):
                 )
             ]
             if color_match:
-                requested_color = _score_text(color_match[1])
+                requested_color = _catalog_color_key(color_match[1])
                 candidates = [
                     item
                     for item in candidates
                     if any(
-                        re.search(rf"(?<!\w){re.escape(requested_color)}(?!\w)", _score_text(color))
+                        re.search(
+                            rf"(?<!\w){re.escape(requested_color)}(?!\w)",
+                            _catalog_color_key(color),
+                        )
                         for color in _split_colors(item)
                     )
                 ]

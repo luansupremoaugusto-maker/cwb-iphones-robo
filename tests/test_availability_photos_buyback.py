@@ -118,6 +118,8 @@ async def test_customer_looking_to_buy_iphone_gets_matching_catalog_options(tmp_
     assert "lacrado" in decision.reply.lower()
     assert "lista de avaliação" not in decision.reply
     assert is_trade_in_request("Vocês compram iPhone 17 256 GB?")
+    assert is_trade_in_request(f"Vocês compram iPhone 14? {request}")
+    assert is_trade_in_request(f"{request}. Vocês compram iPhone 14?")
     assert is_trade_in_request(
         "Estou procurando para compra iPhone 17 256 GB e quero dar meu iPhone 14 na troca"
     )
