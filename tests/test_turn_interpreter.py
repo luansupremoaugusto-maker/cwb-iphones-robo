@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import time
 from types import SimpleNamespace
 
 import pytest
 
+from app.adapters.catalog_cache import StoreCatalogCache
 from app.adapters.mercado_phone import InventoryCache
 from app.agent import (
     AgentService,
@@ -12,7 +14,8 @@ from app.agent import (
 )
 from app.config import Settings
 from app.faq import FAQStore
-from app.schemas import AgentDecision, TurnInterpretation
+from app.schemas import AgentDecision, InventoryItem, TurnInterpretation
+from app.trade_in import TRADE_IN_FORM
 
 
 def test_interpreter_targets_ambiguous_multi_model_messages():
@@ -198,3 +201,130 @@ async def test_ambiguous_turn_can_request_clarification_without_customer_agent(
 
     assert decision.reply == interpretation.clarification_question
     assert decision.handoff is False
+
+
+def _stocked_agent(tmp_path, monkeypatch, interpretation):
+    service = _agent_service(tmp_path)
+    service.cache = StoreCatalogCache(
+        object(), service.settings, cache_path=tmp_path / "inventory.json"
+    )
+    service.cache.items = [
+        InventoryItem(
+            external_id=f"15-{color.lower()}-{capacity}",
+            name="iPhone 15",
+            category="Celular",
+            capacity=f"{capacity} GB",
+            color=color,
+            condition="SEMINOVO",
+            availability="Disponível para venda",
+            quantity=1,
+            price_brl=price,
+            photo_urls=[f"https://photos.example/{color}-{capacity}.jpg"],
+            search_text=f"iPhone 15 {capacity} GB {color} seminovo",
+        )
+        for color, capacity, price in [("Preto", 128, 3000), ("Preto", 256, 3500), ("Azul", 128, 3200)]
+    ]
+    service.cache.last_refresh = time.time()
+    calls = []
+
+    async def interpret(text, history, image_description=None):
+        calls.append((text, history))
+        return interpretation
+
+    monkeypatch.setattr(service, "_interpret_turn", interpret)
+    return service, calls
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("trade, available", [(False, True), (True, True), (True, False)])
+async def test_stock_question_separates_owned_phone_from_target(tmp_path, monkeypatch, trade, available):
+    model = 15 if available else 14
+    message = (
+        f"Se tiver o {model}, quanto vocês pegam no meu iPhone 13?" if trade
+        else "Eu tenho um iPhone 13, mas agora só quero saber se tem o 15"
+    )
+    service, calls = _stocked_agent(tmp_path, monkeypatch, TurnInterpretation(
+        intents=["catalog", "trade_in"] if trade else ["catalog"],
+        catalog_product=f"iPhone {model}",
+        trade_in_device="iPhone 13" if trade else None,
+        trade_in_only_if_available=trade,
+        confidence="high",
+    ))
+
+    decision = await service.respond(message)
+
+    assert len(calls) == 1
+    assert not decision.handoff
+    assert bool(decision.product_references) == available
+    assert all(ref.startswith("15-") for ref in decision.product_references)
+    assert (TRADE_IN_FORM in decision.reply) == (trade and available)
+
+
+@pytest.mark.asyncio
+async def test_corrected_capacity_keeps_quoted_entry_and_recalculates(tmp_path, monkeypatch):
+    service, calls = _stocked_agent(tmp_path, monkeypatch, TurnInterpretation(
+        intents=["installments"], installment_product="iPhone 15 preto seminovo 256 GB",
+        confidence="high",
+    ))
+    quoted = {"role": "assistant", "content": (
+        "iPhone 15 preto seminovo 128 GB\nEntrada à vista: R$ 1.000,00"
+    ), "whatsapp_quote": "true"}
+
+    decision = await service.respond("Na verdade o de 256, com a mesma entrada", [quoted])
+
+    assert len(calls) == 1 and calls[0][1][-1] == quoted
+    assert "256" in decision.reply
+    assert "R$ 1.000,00" in decision.reply
+    assert "R$ 2.500,00" in decision.reply
+    for count in range(1, 19):
+        assert any(line.startswith(f"{count}x de ") for line in decision.reply.splitlines())
+
+
+@pytest.mark.asyncio
+async def test_grouped_photos_and_installments_use_different_colors(tmp_path, monkeypatch):
+    service, calls = _stocked_agent(tmp_path, monkeypatch, TurnInterpretation(
+        intents=["photos", "installments"],
+        photo_product="iPhone 15 preto seminovo 128 GB",
+        installment_product="iPhone 15 azul seminovo 128 GB",
+        confidence="high",
+    ))
+    history = [{"role": "user", "content": "Tem iPhone 15 seminovo de 128 GB?"}]
+
+    decision = await service.respond(
+        "Me manda foto do preto\nE o azul quanto fica parcelado?", history
+    )
+
+    assert len(calls) == 1
+    assert not decision.handoff
+    assert decision.product_references == ["15-preto-128"]
+    assert decision.image_urls == ["https://photos.example/Preto-128.jpg"]
+    assert "R$ 3.200,00" in decision.reply
+    for count in range(1, 19):
+        assert any(line.startswith(f"{count}x de ") for line in decision.reply.splitlines())
+
+
+@pytest.mark.asyncio
+async def test_clear_stock_and_trade_requests_skip_extra_call(tmp_path, monkeypatch):
+    service, calls = _stocked_agent(tmp_path, monkeypatch, None)
+
+    stock = await service.respond("Tem iPhone 15 preto seminovo de 128 GB?")
+    trade = await service.respond("Quero dar meu iPhone 13 como entrada")
+
+    assert not calls
+    assert stock.product_references == ["15-preto-128"]
+    assert TRADE_IN_FORM in trade.reply
+
+
+@pytest.mark.asyncio
+async def test_same_entry_correction_asks_when_quote_has_no_entry(tmp_path, monkeypatch):
+    service, calls = _stocked_agent(tmp_path, monkeypatch, TurnInterpretation(
+        intents=["installments"], installment_product="iPhone 15 preto seminovo 256 GB",
+        confidence="high",
+    ))
+
+    decision = await service.respond("Na verdade o de 256, com a mesma entrada", [
+        {"role": "assistant", "content": "iPhone 15 preto seminovo 128 GB por R$ 3.000,00"},
+    ])
+
+    assert len(calls) == 1
+    assert decision.reply == "Qual foi o valor da entrada que você quer manter?"
