@@ -1690,7 +1690,8 @@ def _installment_context_query(
         customer_context = item.get("content", "").strip()
         if not customer_context or is_trade_in_request(customer_context):
             continue
-        if len(_requested_iphone_model_keys(customer_context)) != 1:
+        selected_models = _requested_iphone_model_keys(customer_context)
+        if len(selected_models) != 1:
             continue
         normalized_selection = _normalize(customer_context)
         # Asking for both conditions is a comparison, not a unit selection.
@@ -1721,6 +1722,13 @@ def _installment_context_query(
             "",
         )
         assistant_capacity_keys = _requested_capacity_keys(assistant_context)
+        if (
+            not _has_installment_product_context(customer_context)
+            and _requested_iphone_model_keys(assistant_context) == selected_models
+        ):
+            # A bare model number can match the selection parser while
+            # leaving the installment lookup without a product name.
+            customer_context = f"{assistant_context}\n{customer_context}"
         selection_capacity_hint = current_capacity_hint
         if not selection_capacity_hint and len(selected_capacity_keys) == 1:
             selection_capacity_hint = f"capacidade solicitada: {selected_capacity_keys[0]}"
