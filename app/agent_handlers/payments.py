@@ -78,6 +78,7 @@ from app.agent import (
 )
 from app.agent_rules.payments import (
     _installment_condition_override,
+    _parse_brl_amount,
     _quoted_iphone_installment_request,
     _quoted_iphone_options,
     _recent_priced_catalog_options,
@@ -732,6 +733,39 @@ def _try_price_policy(self, text: str) -> AgentDecision | None:
         reply=self._append_delivery_or_pickup_info(reply, text),
         confidence="high",
     )
+
+def _try_card_price_comparison(
+    text: str,
+    history: list[dict[str, str]] | None,
+) -> AgentDecision | None:
+    normalized = _normalize(text)
+    if not re.fullmatch(
+        r"(?:(?:e )?no cartao(?: de (?:credito|debito))? )?"
+        r"(?:fica|sai|e|da) (?:esse |este |o )?mesmo (?:valor|preco)"
+        r"(?: no cartao(?: de (?:credito|debito))?)?[?.!]*",
+        normalized,
+    ) or "cartao" not in normalized:
+        return None
+
+    prices = _cash_price_quotes_from_history(history)
+    if not prices and not _has_recent_catalog_sale_context(history):
+        return None
+
+    debit = "No débito, o valor à vista permanece o mesmo, sem taxa."
+    credit = "No crédito, o total inclui a taxa da máquina, inclusive em 1x."
+    if len(prices) == 1:
+        cash_price = _parse_brl_amount(prices[0])
+        if cash_price is not None and cash_price > 0:
+            total = simulate_installment_balance(cash_price, 1)["valor_total_brl"]
+            debit = f"No débito, fica {format_brl(cash_price)}, sem taxa."
+            credit = f"No crédito em 1x na máquina, fica {format_brl(total)}, com a taxa incluída."
+
+    if "debito" in normalized:
+        return AgentDecision(reply=debit, confidence="high")
+    if "credito" in normalized:
+        return AgentDecision(reply=credit, confidence="high")
+    return AgentDecision(reply=f"{debit} {credit}", confidence="high")
+
 
 def _try_cash_price_followup(
     self,

@@ -3099,6 +3099,14 @@ class AgentService:
             )
         if not image_description:
             normalized_text = _normalize(text)
+            from app.agent_handlers.payments import _try_card_price_comparison
+
+            card_price_comparison = _try_card_price_comparison(
+                text, [*(history or []), quoted_offer] if quoted_offer else history
+            )
+            if card_price_comparison is not None:
+                return protect_customer_decision(card_price_comparison)
+
             if _is_seller_handoff_request(text):
                 return AgentDecision(
                     reply="Claro! Vou encaminhar seu atendimento para um vendedor.",

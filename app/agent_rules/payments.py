@@ -264,6 +264,7 @@ def _cash_price_quotes_from_history(
         line.split("|", 1)[0]
         for line in lines
         if re.search(r"\|\s*bat\s*:", line, flags=re.IGNORECASE)
+        or re.match(r"^\s*[•*-]\s+.*\bR\$", line, flags=re.IGNORECASE)
     ]
     cash_price_lines = [
         line
