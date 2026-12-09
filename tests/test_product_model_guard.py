@@ -8101,6 +8101,66 @@ async def test_catalog_price_negotiation_does_not_send_trade_in_form(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_card_same_value_followup_answers_for_the_quoted_used_iphone(tmp_path):
+    agent = build_agent(tmp_path)
+    agent.cache.items = [
+        InventoryItem(
+            external_id="iphone-15-used-black",
+            name="iPhone 15",
+            category="Celular",
+            capacity="256GB",
+            color="PRETO",
+            source="mercado_phone",
+            condition="SEMINOVO",
+            availability="Disponível para venda",
+            quantity=1,
+            price_brl=3030,
+            battery_health=97,
+            search_text="iphone 15 preto 256gb celular seminovo",
+        ),
+    ]
+    history = [
+        {"role": "user", "content": "Oii"},
+        {"role": "assistant", "content": "Cwb.iphones agradece seu contato. Como podemos ajudar?"},
+        {"role": "user", "content": "Vcs tem iphone 15 seminovo"},
+    ]
+    quote = await agent.respond(history[-1]["content"], history=history[:-1])
+    assert quote.product_references == ["iphone-15-used-black"]
+    assert "R$ 3.030,00" in quote.reply
+    history.append({"role": "assistant", "content": quote.reply})
+
+    decision = await agent.respond("No cartão fica esse mesmo valor?", history=history)
+    reply = _normalize(decision.reply)
+
+    assert decision.handoff is False
+    assert "debito" in reply and "R$ 3.030,00" in decision.reply
+    assert "credito" in reply and "R$ 3.187,80" in decision.reply
+    assert "encontrei estas opcoes" not in reply
+    assert not decision.image_urls
+
+    debit = await agent.respond("No cartão de débito fica o mesmo preço?", history=history)
+    assert "R$ 3.030,00" in debit.reply
+    assert "credito" not in _normalize(debit.reply)
+
+    multiple_options = [
+        *history[:-1],
+        {
+            "role": "assistant",
+            "content": (
+                quote.reply + "\n• IPHONE 15 — AZUL — 128GB — SEMINOVO — R$ 2.850,00"
+            ),
+        },
+    ]
+    comparison = await agent.respond("No cartão fica esse mesmo valor?", history=multiple_options)
+    assert "taxa da maquina" in _normalize(comparison.reply)
+    assert "R$" not in comparison.reply
+
+    installments = await agent.respond("E em 10x no cartão?", history=history)
+    for count in range(1, 19):
+        assert f"{count}x de R$" in installments.reply
+
+
+@pytest.mark.asyncio
 async def test_pix_same_value_followup_answers_payment_policy_instead_of_repeating_catalog(tmp_path):
     agent = _build_17_pro_price_followup_agent(tmp_path)
 
