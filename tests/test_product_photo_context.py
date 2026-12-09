@@ -2496,7 +2496,8 @@ async def test_photo_question_after_two_alternative_models_sends_both_offered_ph
 
 
 @pytest.mark.asyncio
-async def test_photos_and_details_then_catalog_screenshot_and_trade_in(tmp_path):
+@pytest.mark.parametrize("condition", ["SEMINOVO", "LACRADO"])
+async def test_photos_and_details_then_catalog_screenshot_and_trade_in(tmp_path, condition):
     agent = _build_agent(tmp_path)
     product = InventoryItem(
         external_id="16pm-desert",
@@ -2504,12 +2505,12 @@ async def test_photos_and_details_then_catalog_screenshot_and_trade_in(tmp_path)
         category="Celular",
         capacity="256GB",
         color="TITÂNIO DESERTO",
-        condition="SEMINOVO",
+        condition=condition,
         availability="Disponível para venda",
         quantity=1,
         price_brl=4950.0,
         battery_health=89,
-        search_text="iphone 16 pro max 256gb titanio deserto seminovo",
+        search_text=f"iphone 16 pro max 256gb titanio deserto {condition}",
         photo_urls=["https://photos.example/16-pro-max-desert.jpg"],
     )
     agent.cache.items.append(product)
@@ -2529,7 +2530,7 @@ async def test_photos_and_details_then_catalog_screenshot_and_trade_in(tmp_path)
     screenshot = (
         "Seminovos disponíveis. iPhone 16 Pro 128 GB titânio preto, bateria 88%, R$ 4.360. "
         "iPhone 16 Pro 256 GB titânio branco, bateria 96%, R$ 4.900. "
-        "iPhone 16 Pro Max 256 GB titânio deserto, bateria 89%, R$ 4.900."
+        f"iPhone 16 Pro Max 256 GB titânio deserto, {condition}, bateria 89%, R$ 4.900."
     )
     image_reply = await agent.respond("", history, image_description=screenshot)
     assert image_reply.product_references == [product.external_id]

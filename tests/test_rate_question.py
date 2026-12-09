@@ -110,12 +110,20 @@ async def test_watch_price_list_and_color_with_installment_interest(tmp_path):
         assert "Qual modelo" not in decision.reply
 
     agent.cache.sealed_cache.items.pop()
+    agent.cache.items = [
+        InventoryItem(
+            external_id="used-watch", name="Apple Watch SE 3", category="Apple Watch",
+            capacity="44 mm", color="Prateado", condition="seminovo",
+            availability="Disponível para venda", quantity=1, price_brl=1800,
+            search_text="apple watch se 3 44mm prateado seminovo",
+        )
+    ]
     unavailable = await agent.respond(
-        "o se de 44 é que cor? e parcelado fica quanto de juros?",
-        history=[{"role": "assistant", "content": listing.reply}],
+        "Apple Watch SE 3 44 mm lacrado é que cor? E em 12x quanto de juros?",
     )
     assert "Não consegui confirmar as cores e o preço atual do Apple Watch SE 3 44 mm" in unavailable.reply
     assert "Estelar" not in unavailable.reply
+    assert "Prateado" not in unavailable.reply
     assert "18x de" not in unavailable.reply
 
 

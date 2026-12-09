@@ -815,6 +815,11 @@ async def _try_combined_catalog_installment(
     if not (_is_full_installment_request(text) or _is_specific_installment_request(text)):
         return None
 
+    if _is_installment_rate_question(text) and not _is_no_interest_installment_question(text):
+        watch = await _try_watch_color_and_installments(self, text, history)
+        if watch is not None:
+            return watch
+
     availability = await self._try_product_availability(
         text,
         history=history,
