@@ -2943,3 +2943,69 @@ async def test_installment_correction_after_photo_reply_keeps_both_iphone13_unit
     assert decision.reply.count("12x de") == 2
     assert "IPHONE 16 PRO MAX" not in decision.reply
 
+
+@pytest.mark.asyncio
+async def test_installment_price_question_after_product_photos(tmp_path):
+    settings = Settings(mercado_cache_ttl_seconds=60, faq_path="data/faq.yaml")
+    cache = StoreCatalogCache(
+        FakeMercadoClient(), settings, cache_path=tmp_path / "inventory.json"
+    )
+    cache.items = [
+        InventoryItem(
+            external_id="iphone-13-128-estelar",
+            name="iPhone 13",
+            capacity="128 GB",
+            color="Estelar",
+            category="Celular",
+            condition="seminovo",
+            availability="Disponivel para venda",
+            quantity=1,
+            price_brl=1800.0,
+            battery_health=100,
+            search_text="iphone 13 128 gb estelar celular seminovo bateria 100",
+        ),
+        InventoryItem(
+            external_id="iphone-13-128-preto",
+            name="iPhone 13",
+            capacity="128 GB",
+            color="Preto",
+            category="Celular",
+            condition="seminovo",
+            availability="Disponivel para venda",
+            quantity=1,
+            price_brl=1700.0,
+            battery_health=90,
+            search_text="iphone 13 128 gb preto celular seminovo bateria 90",
+        ),
+    ]
+    cache.last_refresh = time.time()
+    agent = AgentService(cache, FAQStore(settings.faq_file), settings, offline=True)
+
+    decision = await agent.respond(
+        "e quanto sai o valor dele em 8 vezes",
+        history=[
+            {"role": "user", "content": "Olá"},
+            {"role": "assistant", "content": "Olá! 😊 Como posso te ajudar?"},
+            {
+                "role": "user",
+                "content": "Olá boa tarde pode me manda os modelos disponiveis por favor 13 de 128 GB",
+            },
+            {
+                "role": "assistant",
+                "content": (
+                    "Boa tarde! Temos disponível 1 iPhone 13 seminovo de 128GB, "
+                    "cor Estelar, com 100% de saúde da bateria, por R$ 1.800 😊"
+                ),
+            },
+            {"role": "user", "content": "pode me mandar foto dele por favor"},
+            {
+                "role": "assistant",
+                "content": "Claro! Seguem as fotos do IPHONE 13 128GB ESTELAR.",
+            },
+        ],
+    )
+
+    assert decision.handoff is False
+    assert "Parcelamento do iPhone 13 128 GB" in decision.reply
+    assert "Preço à vista: R$ 1.800,00" in decision.reply
+    assert all(f"{count}x de" in decision.reply for count in range(1, 19))
