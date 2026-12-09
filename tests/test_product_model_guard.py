@@ -4928,6 +4928,60 @@ async def test_batched_product_cards_keep_all_requested_models_and_capacities(tm
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("query", "expected_ids"),
+    [
+        ("Oi quais iPhone 17 tem. Novos e semi", {"iphone-17-seminovo", "iphone-17-lacrado"}),
+        ("Quais iPhone 17 novos tem?", {"iphone-17-lacrado"}),
+        ("Quais iPhone 17 semi tem?", {"iphone-17-seminovo"}),
+    ],
+)
+async def test_iphone_17_availability_recognizes_semi_abbreviation(
+    tmp_path, query, expected_ids
+):
+    settings = Settings(google_sheets_enabled=True, mercado_cache_ttl_seconds=60)
+    sealed = SealedCatalog()
+    sealed.items = [_sealed_item("iphone-17-lacrado", "iPhone 17", "256 GB", 6400)]
+    cache = StoreCatalogCache(
+        EmptyMercadoClient(),
+        settings,
+        cache_path=tmp_path / "inventory.json",
+        sealed_cache=sealed,
+    )
+    cache.items = [
+        InventoryItem(
+            external_id=item_id,
+            name=model,
+            category="Celular",
+            capacity="256 GB",
+            color="Sálvia",
+            condition="SEMINOVO",
+            availability="Disponível para venda",
+            quantity=1,
+            price_brl=5340,
+            battery_health=100,
+            source="mercado_phone",
+            search_text=f"{model} Sálvia 256 GB Celular SEMINOVO",
+        )
+        for item_id, model in (
+            ("iphone-17-seminovo", "iPhone 17"),
+            ("iphone-17-pro-seminovo", "iPhone 17 Pro"),
+        )
+    ]
+    cache.last_refresh = time.time()
+    agent = AgentService(cache, FAQStore(settings.faq_file), settings, offline=True)
+
+    decision = await agent.respond(query)
+
+    assert decision.handoff is False
+    assert set(decision.product_references) == expected_ids
+    assert ("5.340,00" in decision.reply) == ("iphone-17-seminovo" in expected_ids)
+    assert ("6.400,00" in decision.reply) == ("iphone-17-lacrado" in expected_ids)
+    assert "não localizei uma unidade seminova" not in decision.reply
+    assert "iPhone 17 Pro" not in decision.reply
+
+
+@pytest.mark.asyncio
 async def test_exact_question_about_iphone_15_and_15_pro_returns_both_models(tmp_path):
     settings = Settings(google_sheets_enabled=False, mercado_cache_ttl_seconds=60)
     cache = StoreCatalogCache(

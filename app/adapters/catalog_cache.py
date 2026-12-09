@@ -1093,6 +1093,10 @@ def _requested_availability_condition(value: Any) -> str | None:
     """Filter by condition only when availability asks for one condition."""
     occurrences = _requested_condition_occurrences(value)
     normalized = _score_text(value)
+    occurrences.extend(
+        (match.start(), "used")
+        for match in re.finditer(r"\bsemis?\b", normalized)
+    )
     without_semi_novo = re.sub(r"\bsemi\s+nov[oa]s?\b", " ", normalized)
     without_accessory_new = re.sub(
         r"\b(?:acompanha\w*|inclui\w*)\b(?:\s+\w+){0,8}\s+nov[oa]s?\b",
