@@ -348,7 +348,14 @@ async def test_catalog_interpretation_preserves_budget(tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_same_entry_correction_respects_newer_cancellation(tmp_path, monkeypatch):
+@pytest.mark.parametrize("role,previous_message,keep_entry", [
+    ("user", "Agora simula sem entrada", False),
+    ("user", "Não quero simular sem entrada", True),
+    ("assistant", "Posso simular sem entrada", True),
+])
+async def test_same_entry_correction_respects_newer_cancellation(
+    tmp_path, monkeypatch, role, previous_message, keep_entry,
+):
     service, calls = _stocked_agent(tmp_path, monkeypatch, TurnInterpretation(
         intents=["installments"], installment_product="iPhone 15 preto seminovo 256 GB",
         confidence="high",
@@ -356,11 +363,11 @@ async def test_same_entry_correction_respects_newer_cancellation(tmp_path, monke
 
     decision = await service.respond("Na verdade o de 256, com a mesma entrada", [
         {"role": "user", "content": "Quero dar entrada de R$ 1.000,00"},
-        {"role": "user", "content": "Agora simula sem entrada"},
+        {"role": role, "content": previous_message},
         {"role": "assistant", "content": "iPhone 15 preto seminovo 128 GB por R$ 3.000,00"},
     ])
 
     assert len(calls) == 1
     assert "R$ 3.500,00" in decision.reply
-    assert "R$ 1.000,00" not in decision.reply
+    assert ("R$ 1.000,00" in decision.reply) == keep_entry
     assert any(line.startswith("18x de ") for line in decision.reply.splitlines())

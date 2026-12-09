@@ -3037,7 +3037,13 @@ class AgentService:
                 if entry is not None:
                     break
                 previous = message.get("content", "")
-                if re.search(r"\bsem\s+(?:dar\s+)?entrada\b", _normalize(previous)):
+                if message.get("role") == "user" and re.match(
+                    r"^(?:(?:agora|entao|na verdade)[, ]+)?"
+                    r"(?:(?:quero|prefiro|simul\w*|faz\w*|pode ser|pode simular)\s+"
+                    r"(?:(?:simular|fazer|parcelar)\s+)?)?"
+                    r"sem\s+(?:dar\s+)?entrada\b",
+                    _normalize(previous),
+                ):
                     return await self._try_full_installment_table(installment_query, None)
                 entry = _extract_entry_amount(previous)
             if entry is None:
@@ -3575,11 +3581,14 @@ class AgentService:
                         segments[0], list(getattr(self.cache, "items", []) or [])
                     )
                     card = _normalize(segments[0])
-                    condition = (
-                        " seminovo" if _has_seminovo_reference(card)
-                        else " lacrado" if _has_explicit_sealed_condition(card)
-                        else ""
-                    )
+                    if _has_explicit_sealed_condition(card):
+                        condition = " lacrado"
+                    elif _has_seminovo_reference(card) or not _has_explicit_sealed_condition(
+                        _normalize(image_description)
+                    ):
+                        condition = " seminovo"
+                    else:
+                        condition = ""
                     decision = await self._try_product_availability(
                         f"Tem {product_query or photographed_product}{condition} disponível?",
                         report_unavailable_models=True,

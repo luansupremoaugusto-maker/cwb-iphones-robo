@@ -2539,6 +2539,12 @@ async def test_photos_and_details_then_catalog_screenshot_and_trade_in(tmp_path,
     assert "4.360" not in image_reply.reply
     assert not image_reply.image_urls
 
+    if condition == "LACRADO":
+        used_only_screenshot = screenshot.replace(", LACRADO,", ",")
+        used_only_reply = await agent.respond("", history, image_description=used_only_screenshot)
+        assert product.external_id not in used_only_reply.product_references
+        assert "4.950" not in used_only_reply.reply
+
     for reply in (image_reply.reply, "Você gostaria de mais informações sobre algum dos modelos da imagem?"):
         following_history = history + [
             {"role": "user", "content": f"Descricao visual da imagem recebida: {screenshot}"},

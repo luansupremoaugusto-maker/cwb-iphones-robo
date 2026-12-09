@@ -1732,18 +1732,29 @@ def _installment_context_query(
             # leaving the installment lookup without a product name.
             number, variant = selected_models[0]
             model = f"iPhone {number} {variant}".strip()
-            # A photo caption can identify the unit when the customer only
-            # asked for a capacity. Explicit customer attributes take priority.
-            photographed = _recent_photographed_product(
-                [{"role": "assistant", "content": assistant_context}]
-            )
+            # A photo caption or a single matching offer can identify the
+            # unit when the customer only specified its model and capacity.
             if (
-                photographed
-                and not _requested_catalog_colors(customer_context, [])
+                not _requested_catalog_colors(customer_context, [])
                 and _requested_battery_health(customer_context) is None
                 and not selected_one_condition
             ):
-                model = photographed
+                photographed = _recent_photographed_product(
+                    [{"role": "assistant", "content": assistant_context}]
+                )
+                offers = [
+                    query
+                    for _, query, label in _quoted_iphone_options(
+                        assistant_context, require_capacity=False
+                    )
+                    if _requested_iphone_model_keys(label) == selected_models
+                    and (not selected_capacity_keys or
+                         _requested_capacity_keys(label) == selected_capacity_keys)
+                ]
+                if photographed:
+                    model = photographed
+                elif len(offers) == 1:
+                    model = offers[0]
             customer_context = f"{model}\n{customer_context}"
         selection_capacity_hint = current_capacity_hint
         if not selection_capacity_hint and len(selected_capacity_keys) == 1:

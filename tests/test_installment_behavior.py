@@ -3020,3 +3020,11 @@ async def test_installment_price_question_after_product_photos(tmp_path):
     ])
     assert "Preço à vista: R$ 1.700,00" in selected.reply
     assert "R$ 1.800,00" not in selected.reply
+
+    offered = await agent.respond("e quanto sai o valor dele em 8 vezes", history=[
+        {"role": "assistant", "content": "iPhone 13 Estelar 128 GB, bateria 100%, R$ 1.800,00"},
+        {"role": "user", "content": "Quero o 13 de 128 GB"},
+        {"role": "assistant", "content": "Tudo certo, podemos combinar a retirada."},
+    ])
+    assert "Preço à vista: R$ 1.800,00" in offered.reply
+    assert "R$ 1.700,00" not in offered.reply
