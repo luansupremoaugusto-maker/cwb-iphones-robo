@@ -272,7 +272,7 @@ def _try_case_accessory_information(self, text: str) -> AgentDecision | None:
         confidence="high",
     )
 
-def _try_accessory_inclusion_information(
+async def _try_accessory_inclusion_information(
     self,
     text: str,
     history: list[dict[str, str]] | None = None,
@@ -281,7 +281,44 @@ def _try_accessory_inclusion_information(
         return None
 
     normalized = _normalize(text)
-    if not _has_sealed_reference(normalized) and not _has_seminovo_reference(normalized):
+    models = _requested_iphone_model_keys(text)
+    sealed = _has_explicit_sealed_condition(normalized)
+    used = _has_seminovo_reference(normalized)
+    availability = ""
+    list_products = getattr(self.cache, "list_available_products", None)
+    if len(models) == 1 and callable(list_products):
+        number, variant = models[0]
+        model = f"iPhone {number} {variant.title()}".strip()
+        capacities = _requested_capacity_keys(text)
+        try:
+            catalog = await list_products()
+        except Exception as exc:
+            logging.getLogger(__name__).warning(
+                "Accessory question stock lookup failed (%s)", type(exc).__name__
+            )
+            availability = f"Não consegui confirmar o estoque do {model} agora."
+        else:
+            def has_match(category: str) -> bool:
+                return any(
+                    _model_key(item["nome"]) == models[0]
+                    and (not capacities or _capacity_key(item.get("capacidade")) in capacities)
+                    for item in catalog.get(category, [])
+                )
+
+            used_in_stock = (used or not sealed) and has_match("seminovos")
+            sealed_in_stock = (sealed or not used) and has_match("lacrados_pronta_entrega")
+            if used_in_stock or sealed_in_stock:
+                if used_in_stock != sealed_in_stock:
+                    normalized = "seminovo" if used_in_stock else "lacrado"
+            else:
+                requested = " ou ".join(capacity.upper() for capacity in capacities)
+                condition = " lacrado" if sealed and not used else " seminovo" if used and not sealed else ""
+                model = " ".join(part for part in (model, requested) if part) + condition
+                availability = f"No momento, o {model} está sem estoque para pronta entrega."
+                if (sealed or not used) and has_match("lacrados"):
+                    availability += " O modelo lacrado está disponível por encomenda."
+
+    if not models and not _has_sealed_reference(normalized) and not _has_seminovo_reference(normalized):
         for entry in reversed(history or []):
             if entry.get("role") != "assistant":
                 continue
@@ -300,12 +337,13 @@ def _try_accessory_inclusion_information(
         reply = self.faq.get("seminovos")
     else:
         reply = self.faq.get("acessórios")
-    return AgentDecision(
-        reply=reply
-        or (
+    if not reply:
+        reply = (
             "Aparelhos seminovos acompanham cabo e fonte novos, homologados pela Anatel. "
             "Aparelhos novos lacrados acompanham apenas o cabo original que já vem dentro da caixa."
-        ),
+        )
+    return AgentDecision(
+        reply=f"{availability}\n\n{reply}" if availability else reply,
         confidence="high",
     )
 

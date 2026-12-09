@@ -4256,7 +4256,7 @@ class AgentService:
             if combined_policy_decision is not None:
                 return protect_customer_decision(combined_policy_decision)
 
-        accessory_inclusion_decision = self._try_accessory_inclusion_information(text, history)
+        accessory_inclusion_decision = await self._try_accessory_inclusion_information(text, history)
         if accessory_inclusion_decision is not None:
             return protect_customer_decision(accessory_inclusion_decision)
 
@@ -4705,7 +4705,7 @@ class AgentService:
         )
         return _agent_handler(self, text)
 
-    def _try_accessory_inclusion_information(
+    async def _try_accessory_inclusion_information(
         self,
         text: str,
         history: list[dict[str, str]] | None = None,
@@ -4713,7 +4713,7 @@ class AgentService:
         from app.agent_handlers.catalog import (
             _try_accessory_inclusion_information as _agent_handler,
         )
-        return _agent_handler(self, text, history)
+        return await _agent_handler(self, text, history)
 
     async def _try_battery_detail(
         self,

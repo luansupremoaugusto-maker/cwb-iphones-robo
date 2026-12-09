@@ -3,6 +3,7 @@ from __future__ import annotations
 import pytest
 
 from app.adapters.catalog_cache import StoreCatalogCache
+from app.adapters.mercado_phone import InventoryItem
 from app.agent import AgentService
 from app.config import Settings
 from app.faq import FAQStore
@@ -28,6 +29,46 @@ def quote(offers: str):
         {"role": "user", "content": "Tem iPhone 14 Pro 128 GB ou 256 GB?"},
         {"role": "assistant", "content": offers},
     ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sep", [" ", "\n"])
+@pytest.mark.parametrize("stock_model", ["IPHONE 15 PRO", "IPHONE 15 PRO MAX"])
+async def test_grouped_accessory_question_checks_exact_iphone_stock(tmp_path, sep, stock_model):
+    agent = agent_for(tmp_path)
+
+    async def fetch_inventory():
+        return [
+            InventoryItem(
+                external_id="iphone-in-stock",
+                name=stock_model,
+                category="Celular",
+                capacity="256GB",
+                condition="SEMINOVO",
+                availability="Disponível para venda",
+                quantity=1,
+                price_brl=4000,
+                search_text=f"{stock_model} seminovo",
+            )
+        ]
+
+    agent.cache.client.fetch_all_inventory = fetch_inventory
+    response = await agent.respond(
+        sep.join([
+            "Oi", "O iphone 15 pro max vem com carregador",
+            "Película capinha?", "Sabe me dizer oq vem junto?",
+        ])
+    )
+
+    if stock_model == "IPHONE 15 PRO":
+        assert "iPhone 15 Pro Max está sem estoque" in response.reply
+    else:
+        assert "sem estoque" not in response.reply
+        assert "cabo original" not in response.reply
+    assert "cabo e fonte" in response.reply
+    assert "película" in response.reply and "R$ 10,00" in response.reply
+    assert not response.handoff
+    assert not response.product_references and not response.image_urls
 
 
 @pytest.mark.asyncio
