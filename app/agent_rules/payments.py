@@ -28,6 +28,7 @@ from app.agent import (
     _is_warranty_request,
     _model_key,
     _normalize,
+    _recent_photographed_product,
     _requested_battery_health,
     _requested_capacity_keys,
     _requested_catalog_colors,
@@ -1731,6 +1732,18 @@ def _installment_context_query(
             # leaving the installment lookup without a product name.
             number, variant = selected_models[0]
             model = f"iPhone {number} {variant}".strip()
+            # A photo caption can identify the unit when the customer only
+            # asked for a capacity. Explicit customer attributes take priority.
+            photographed = _recent_photographed_product(
+                [{"role": "assistant", "content": assistant_context}]
+            )
+            if (
+                photographed
+                and not _requested_catalog_colors(customer_context, [])
+                and _requested_battery_health(customer_context) is None
+                and not selected_one_condition
+            ):
+                model = photographed
             customer_context = f"{model}\n{customer_context}"
         selection_capacity_hint = current_capacity_hint
         if not selection_capacity_hint and len(selected_capacity_keys) == 1:
