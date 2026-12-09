@@ -1729,7 +1729,9 @@ def _installment_context_query(
         ):
             # A bare model number can match the selection parser while
             # leaving the installment lookup without a product name.
-            customer_context = f"{assistant_context}\n{customer_context}"
+            number, variant = selected_models[0]
+            model = f"iPhone {number} {variant}".strip()
+            customer_context = f"{model}\n{customer_context}"
         selection_capacity_hint = current_capacity_hint
         if not selection_capacity_hint and len(selected_capacity_keys) == 1:
             selection_capacity_hint = f"capacidade solicitada: {selected_capacity_keys[0]}"

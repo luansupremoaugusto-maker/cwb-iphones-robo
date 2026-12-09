@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 
+from app.adapters.catalog_cache import _capacity_key as _stock_capacity_key
 from app.agent import (
     AgentDecision,
     CASE_ACCESSORY_REPLY,
@@ -280,16 +281,41 @@ async def _try_accessory_inclusion_information(
     if not _is_accessory_inclusion_question(text):
         return None
 
-    normalized = _normalize(text)
+    def device_condition_text(value: str) -> str:
+        return re.sub(
+            r"\b(?:cabos?|fontes?|carregador(?:es)?|acessorios?)\s+"
+            r"(?:(?:original|originais|da apple)\s+)?(?:nov[oa]s?|usad[oa]s?)\b",
+            "",
+            _normalize(value),
+        )
+
+    normalized = device_condition_text(text)
     models = _requested_iphone_model_keys(text)
+    capacities = _requested_capacity_keys(text)
     sealed = _has_explicit_sealed_condition(normalized)
     used = _has_seminovo_reference(normalized)
+    if not sealed and not used:
+        for entry in reversed(history or []):
+            if entry.get("role") != "assistant":
+                continue
+            content = entry.get("content", "")
+            context = device_condition_text(content)
+            if not _has_product_reference(context) or not re.search(r"\br\$\s*\d", context):
+                continue
+            if models and _requested_iphone_model_keys(content) != models:
+                continue
+            offered_capacities = _requested_capacity_keys(content)
+            if capacities and offered_capacities and not set(capacities).intersection(offered_capacities):
+                continue
+            sealed = _has_sealed_reference(context)
+            used = _has_seminovo_reference(context)
+            break
+
     availability = ""
     list_products = getattr(self.cache, "list_available_products", None)
     if len(models) == 1 and callable(list_products):
         number, variant = models[0]
         model = f"iPhone {number} {variant.title()}".strip()
-        capacities = _requested_capacity_keys(text)
         try:
             catalog = await list_products()
         except Exception as exc:
@@ -301,7 +327,7 @@ async def _try_accessory_inclusion_information(
             def has_match(category: str) -> bool:
                 return any(
                     _model_key(item["nome"]) == models[0]
-                    and (not capacities or _capacity_key(item.get("capacidade")) in capacities)
+                    and (not capacities or _stock_capacity_key(item.get("capacidade")) in capacities)
                     for item in catalog.get(category, [])
                 )
 
@@ -309,7 +335,7 @@ async def _try_accessory_inclusion_information(
             sealed_in_stock = (sealed or not used) and has_match("lacrados_pronta_entrega")
             if used_in_stock or sealed_in_stock:
                 if used_in_stock != sealed_in_stock:
-                    normalized = "seminovo" if used_in_stock else "lacrado"
+                    used, sealed = used_in_stock, sealed_in_stock
             else:
                 requested = " ou ".join(capacity.upper() for capacity in capacities)
                 condition = " lacrado" if sealed and not used else " seminovo" if used and not sealed else ""
@@ -318,22 +344,11 @@ async def _try_accessory_inclusion_information(
                 if (sealed or not used) and has_match("lacrados"):
                     availability += " O modelo lacrado está disponível por encomenda."
 
-    if not models and not _has_sealed_reference(normalized) and not _has_seminovo_reference(normalized):
-        for entry in reversed(history or []):
-            if entry.get("role") != "assistant":
-                continue
-            context = _normalize(entry.get("content", ""))
-            if not _has_product_reference(context) or not re.search(r"\br\$\s*\d", context):
-                continue
-            has_sealed_condition = _has_sealed_reference(context)
-            has_seminovo_condition = _has_seminovo_reference(context)
-            if has_sealed_condition != has_seminovo_condition:
-                normalized = context
-                break
-
-    if _has_sealed_reference(normalized) and not _has_seminovo_reference(normalized):
-        reply = self.faq.get("lacrados")
-    elif _has_seminovo_reference(normalized) and not _has_sealed_reference(normalized):
+    if sealed and not used:
+        reply = self.faq.get("acessórios de aparelhos lacrados") or (
+            "Aparelhos novos lacrados acompanham apenas o cabo original que já vem dentro da caixa."
+        )
+    elif used and not sealed:
         reply = self.faq.get("seminovos")
     else:
         reply = self.faq.get("acessórios")

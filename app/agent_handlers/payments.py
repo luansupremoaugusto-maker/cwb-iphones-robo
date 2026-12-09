@@ -212,8 +212,13 @@ async def _try_watch_color_and_installments(
     family, generation, size = models[0]
     model_name = {"se": "SE", "series": "Series", "ultra": "Ultra"}[family]
     label = f"Apple Watch {model_name} {generation} {size} mm"
+    condition = "lacrado" if _has_explicit_sealed_condition(normalized) else "seminovo"
+    explicit_condition = (
+        _has_explicit_sealed_condition(normalized) != _has_seminovo_reference(normalized)
+    )
+    query = f"{label} {condition}" if explicit_condition else label
     try:
-        candidates = await self.cache.search(label, limit=300)
+        candidates = await self.cache.search(query, limit=300)
     except Exception:
         candidates = []
     items = [

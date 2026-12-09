@@ -32,6 +32,33 @@ def quote(offers: str):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("condition,quoted,expected", [
+    ("SEMINOVO", False, "cabo e fonte"),
+    ("SEMINOVO", True, "apenas o cabo original"),
+    ("LACRADO", False, "apenas o cabo original"),
+])
+async def test_accessory_question_uses_device_condition(tmp_path, condition, quoted, expected):
+    agent = agent_for(tmp_path)
+
+    async def fetch_inventory():
+        return [InventoryItem(
+            external_id="iphone-in-stock", name="iPhone 15 Pro Max", category="Celular",
+            capacity="256", condition=condition, availability="Disponível para venda",
+            quantity=1, price_brl=4000, search_text=f"iPhone 15 Pro Max {condition}",
+        )]
+
+    agent.cache.client.fetch_all_inventory = fetch_inventory
+    history = [{"role": "assistant", "content": "iPhone 15 Pro Max lacrado 256 GB por R$ 5.000,00"}]
+    response = await agent.respond(
+        "O iPhone 15 Pro Max 256 GB vem com carregador novo?", history if quoted else None,
+    )
+
+    assert expected in response.reply
+    assert ("sem estoque" in response.reply) == quoted
+    assert "prazo" not in response.reply
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("sep", [" ", "\n"])
 @pytest.mark.parametrize("stock_model", ["IPHONE 15 PRO", "IPHONE 15 PRO MAX"])
 async def test_grouped_accessory_question_checks_exact_iphone_stock(tmp_path, sep, stock_model):
