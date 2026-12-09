@@ -4137,45 +4137,17 @@ class AgentService:
                     )
                 )
 
-        quoted_installments = await self._try_quoted_iphone_installments(text, quote_history)
-        if quoted_installments is not None:
-            return protect_customer_decision(quoted_installments)
+        from app.agent_handlers.payments import _try_installment_requests
 
-        if _is_installment_budget_options_request(text, history):
-            installment_budget_decision = await self._try_product_availability(
-                text,
-                history=history,
-                image_description=image_description,
-            )
-            if installment_budget_decision is not None:
-                return protect_customer_decision(installment_budget_decision)
-
-        entry_installment_decision = await self._try_entry_installment(text, quote_history)
-        if entry_installment_decision is not None:
-            return protect_customer_decision(entry_installment_decision)
-
-        installment_offer_confirmation = await self._try_installment_offer_confirmation(
+        installment_decision = await _try_installment_requests(
+            self,
             text,
             history,
-        )
-        if installment_offer_confirmation is not None:
-            return protect_customer_decision(installment_offer_confirmation)
-
-        installment_count_decision = await self._try_generic_installment_count_question(
-            text,
-            history,
+            quote_history=quote_history,
             image_description=image_description,
         )
-        if installment_count_decision is not None:
-            return protect_customer_decision(installment_count_decision)
-
-        combined_catalog_installment_decision = await self._try_combined_catalog_installment(
-            text,
-            history,
-            image_description=image_description,
-        )
-        if combined_catalog_installment_decision is not None:
-            return protect_customer_decision(combined_catalog_installment_decision)
+        if installment_decision is not None:
+            return protect_customer_decision(installment_decision)
 
         payment_link_decision = await self._try_payment_link(text, history)
         if payment_link_decision is not None:

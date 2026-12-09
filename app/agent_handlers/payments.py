@@ -41,6 +41,7 @@ from app.agent import (
     _is_full_installment_request,
     _is_generic_installment_count_question,
     _is_independent_payment_methods_request,
+    _is_installment_budget_options_request,
     _is_installment_fee_inclusion_question,
     _is_installment_model_followup,
     _is_installment_offer_confirmation,
@@ -84,6 +85,44 @@ from app.agent_rules.payments import (
     _recent_priced_catalog_options,
 )
 from app.installments import simulate_installment_table
+
+
+async def _try_installment_requests(
+    self,
+    text: str,
+    history: list[dict[str, str]] | None,
+    *,
+    quote_history: list[dict[str, str]] | None,
+    image_description: str | None,
+) -> AgentDecision | None:
+    quoted = await self._try_quoted_iphone_installments(text, quote_history)
+    if quoted is not None:
+        return quoted
+
+    if _is_installment_budget_options_request(text, history):
+        budget_options = await self._try_product_availability(
+            text, history=history, image_description=image_description,
+        )
+        if budget_options is not None:
+            return budget_options
+
+    entry = await self._try_entry_installment(text, quote_history)
+    if entry is not None:
+        return entry
+
+    confirmation = await self._try_installment_offer_confirmation(text, history)
+    if confirmation is not None:
+        return confirmation
+
+    count = await self._try_generic_installment_count_question(
+        text, history, image_description=image_description,
+    )
+    if count is not None:
+        return count
+
+    return await self._try_combined_catalog_installment(
+        text, history, image_description=image_description,
+    )
 
 
 def _condition_unavailable_installment_decision(
