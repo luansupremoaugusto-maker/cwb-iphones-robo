@@ -3009,8 +3009,12 @@ class AgentService:
                     form_already_sent=trade_in_em_andamento(history),
                     only_if_available=interpretation.trade_in_only_if_available,
                 )
+            catalog_query = f"Tem {product} disponível?"
+            budget = _extract_budget_limit(text)
+            if budget is not None:
+                catalog_query = f"Tem {product} disponível até {format_brl(budget)}?"
             return await self._try_product_availability(
-                f"Tem {product} disponível?",
+                catalog_query,
                 report_unavailable_models=True,
                 offer_other_models=False,
             )
@@ -3032,7 +3036,16 @@ class AgentService:
             for message in reversed((history or [])[-12:]):
                 if entry is not None:
                     break
-                entry = _extract_entry_amount(message.get("content", ""))
+                previous = message.get("content", "")
+                if message.get("role") == "user" and re.match(
+                    r"^(?:(?:agora|entao|na verdade)[, ]+)?"
+                    r"(?:(?:quero|prefiro|simul\w*|faz\w*|pode ser|pode simular)\s+"
+                    r"(?:(?:simular|fazer|parcelar)\s+)?)?"
+                    r"sem\s+(?:dar\s+)?entrada\b",
+                    _normalize(previous),
+                ):
+                    return await self._try_full_installment_table(installment_query, None)
+                entry = _extract_entry_amount(previous)
             if entry is None:
                 return AgentDecision(reply="Qual foi o valor da entrada que você quer manter?")
             decision = await self._try_entry_installment(
@@ -3048,12 +3061,18 @@ class AgentService:
             return None
         photos = await self._try_product_photos(f"Me manda fotos de {photo_product}", None)
         entry = _extract_entry_amount(text)
-        if entry is None:
-            installments = await self._try_full_installment_table(installment_query, None)
-        else:
+        from app.agent_handlers.payments import _is_half_pix_installment_request
+
+        if _is_half_pix_installment_request(text):
+            installments = await self._try_entry_installment(
+                f"{installment_query} Metade no Pix e metade no cartão.", None
+            )
+        elif entry is not None:
             installments = await self._try_entry_installment(
                 f"{installment_query} Com entrada de {format_brl(entry)}.", None
             )
+        else:
+            installments = await self._try_full_installment_table(installment_query, None)
         replies = [
             photos.reply if photos else f"Ainda preciso confirmar as fotos de {photo_product}.",
             installments.reply if installments else f"Ainda preciso confirmar as parcelas de {product}.",
@@ -3561,8 +3580,17 @@ class AgentService:
                     product_query = _visual_catalog_search_query(
                         segments[0], list(getattr(self.cache, "items", []) or [])
                     )
+                    card = _normalize(segments[0])
+                    if _has_explicit_sealed_condition(card):
+                        condition = " lacrado"
+                    elif _has_seminovo_reference(card) or not _has_explicit_sealed_condition(
+                        _normalize(image_description)
+                    ):
+                        condition = " seminovo"
+                    else:
+                        condition = ""
                     decision = await self._try_product_availability(
-                        f"Tem {product_query or photographed_product} seminovo disponível?",
+                        f"Tem {product_query or photographed_product}{condition} disponível?",
                         report_unavailable_models=True,
                         offer_other_models=False,
                     )
@@ -4256,7 +4284,9 @@ class AgentService:
             if combined_policy_decision is not None:
                 return protect_customer_decision(combined_policy_decision)
 
-        accessory_inclusion_decision = await self._try_accessory_inclusion_information(text, history)
+        accessory_inclusion_decision = await self._try_accessory_inclusion_information(
+            text, [*(history or []), quoted_offer] if quoted_offer else history
+        )
         if accessory_inclusion_decision is not None:
             return protect_customer_decision(accessory_inclusion_decision)
 

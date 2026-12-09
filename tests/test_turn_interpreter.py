@@ -281,7 +281,8 @@ async def test_corrected_capacity_keeps_quoted_entry_and_recalculates(tmp_path, 
 
 
 @pytest.mark.asyncio
-async def test_grouped_photos_and_installments_use_different_colors(tmp_path, monkeypatch):
+@pytest.mark.parametrize("half_pix", [False, True])
+async def test_grouped_photos_and_installments_use_different_colors(tmp_path, monkeypatch, half_pix):
     service, calls = _stocked_agent(tmp_path, monkeypatch, TurnInterpretation(
         intents=["photos", "installments"],
         photo_product="iPhone 15 preto seminovo 128 GB",
@@ -290,15 +291,17 @@ async def test_grouped_photos_and_installments_use_different_colors(tmp_path, mo
     ))
     history = [{"role": "user", "content": "Tem iPhone 15 seminovo de 128 GB?"}]
 
-    decision = await service.respond(
-        "Me manda foto do preto\nE o azul quanto fica parcelado?", history
-    )
+    message = "Me manda foto do preto\nE o azul quanto fica parcelado?"
+    if half_pix:
+        message += " Metade no Pix e metade no cartão."
+    decision = await service.respond(message, history)
 
     assert len(calls) == 1
     assert not decision.handoff
-    assert decision.product_references == ["15-preto-128"]
+    assert decision.product_references[0] == "15-preto-128"
     assert decision.image_urls == ["https://photos.example/Preto-128.jpg"]
     assert "R$ 3.200,00" in decision.reply
+    assert ("R$ 1.600,00" in decision.reply) == half_pix
     for count in range(1, 19):
         assert any(line.startswith(f"{count}x de ") for line in decision.reply.splitlines())
 
@@ -328,3 +331,43 @@ async def test_same_entry_correction_asks_when_quote_has_no_entry(tmp_path, monk
 
     assert len(calls) == 1
     assert decision.reply == "Qual foi o valor da entrada que você quer manter?"
+
+
+@pytest.mark.asyncio
+async def test_catalog_interpretation_preserves_budget(tmp_path, monkeypatch):
+    service, calls = _stocked_agent(tmp_path, monkeypatch, TurnInterpretation(
+        intents=["catalog"], catalog_product="iPhone 15 seminovo", confidence="high",
+    ))
+
+    decision = await service.respond(
+        "Tenho um iPhone 13, mas primeiro quero saber se tem iPhone 15 seminovo até R$ 3.000"
+    )
+
+    assert len(calls) == 1
+    assert decision.product_references == ["15-preto-128"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("role,previous_message,keep_entry", [
+    ("user", "Agora simula sem entrada", False),
+    ("user", "Não quero simular sem entrada", True),
+    ("assistant", "Posso simular sem entrada", True),
+])
+async def test_same_entry_correction_respects_newer_cancellation(
+    tmp_path, monkeypatch, role, previous_message, keep_entry,
+):
+    service, calls = _stocked_agent(tmp_path, monkeypatch, TurnInterpretation(
+        intents=["installments"], installment_product="iPhone 15 preto seminovo 256 GB",
+        confidence="high",
+    ))
+
+    decision = await service.respond("Na verdade o de 256, com a mesma entrada", [
+        {"role": "user", "content": "Quero dar entrada de R$ 1.000,00"},
+        {"role": role, "content": previous_message},
+        {"role": "assistant", "content": "iPhone 15 preto seminovo 128 GB por R$ 3.000,00"},
+    ])
+
+    assert len(calls) == 1
+    assert "R$ 3.500,00" in decision.reply
+    assert ("R$ 1.000,00" in decision.reply) == keep_entry
+    assert any(line.startswith("18x de ") for line in decision.reply.splitlines())
