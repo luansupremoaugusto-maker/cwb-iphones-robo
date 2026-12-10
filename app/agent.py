@@ -99,6 +99,11 @@ TECHNICAL_ASSISTANCE_REPLY = (
     "valores e disponibilidade."
 )
 TECHNICAL_ASSISTANCE_REASON = "Solicitação de assistência técnica ou reparo"
+DEVICE_REPAIR_HISTORY_REASON = "Confirmação do histórico de reparos do aparelho"
+_DEVICE_REPAIR_HISTORY_QUESTION = re.compile(
+    r"\b(?:passou\s+por|teve)\s+(?:(?:algum|alguma)\s+)?"
+    r"(?:conserto|reparo|manutencao)\s*\?"
+)
 CATALOG_BUYER_DETAILS_REPLY = (
     "Vou encaminhar suas dúvidas sobre esse aparelho para um atendente confirmar "
     "essas informações com você."
@@ -3826,6 +3831,28 @@ class AgentService:
                     confidence="high",
                 )
             )
+        if (
+            _DEVICE_REPAIR_HISTORY_QUESTION.search(_normalize(text))
+            and not trade_in_em_andamento(history)
+            and not _has_explicit_trade_in_context(combined_request, history)
+        ):
+            battery_question = re.search(
+                r"\bbateria\s+(?:e\s+)?original\b", _normalize(text)
+            )
+            details = (
+                "se esse aparelho já passou por conserto e se a bateria é original"
+                if battery_question
+                else "se esse aparelho já passou por conserto"
+            )
+            return protect_customer_decision(
+                AgentDecision(
+                    reply=f"Vou pedir a um atendente para confirmar {details}.",
+                    handoff=True,
+                    handoff_reason=DEVICE_REPAIR_HISTORY_REASON,
+                    confidence="high",
+                )
+            )
+
         if (
             _is_device_condition_question(combined_request)
             and not trade_in_em_andamento(history)
