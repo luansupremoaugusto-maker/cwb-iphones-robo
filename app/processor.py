@@ -10,8 +10,8 @@ from typing import Any
 from app.adapters.openai_media import OpenAIMediaError
 from app.adapters.zapi import SendResult, ZapiClient, ZapiError, normalize_received_callback
 from app.admin import AdminCommandService, admin_role_allows
-from app.agent import AgentService, standalone_greeting
-from app.agent_rules.store import _is_seller_handoff_request
+from app.agent import DEVICE_REPAIR_HISTORY_REASON, AgentService, standalone_greeting
+from app.agent_rules.store import _delivery_or_pickup_reply, _is_seller_handoff_request
 from app.config import Settings, normalize_phone
 from app.schemas import AgentDecision, IncomingMessage
 from app.storage.database import Repository, utc_now
@@ -21,6 +21,9 @@ ADMIN_COMMAND_RE = re.compile(r"^#(assumir|retomar|fechar)\s+(\d{10,15})\s*$", r
 ADMIN_BULK_COMMAND_RE = re.compile(r"^#(retomar_todos|liberar_todos)\s*$", re.IGNORECASE)
 HTTP_URL_RE = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
 AGENT_CONTEXT_WINDOW = timedelta(hours=12)
+GENERAL_DELIVERY_QUESTION_RE = re.compile(
+    r"(?:(?:voces|vcs)\s+)?(?:entregam|fazem\s+entregas?|tem\s+entrega)[?.!]*"
+)
 
 
 def _fold_text(value: str | None) -> str:
@@ -401,6 +404,23 @@ class MessageProcessor:
             return
 
         if conversation and conversation.status in {"human_pending", "human_active", "closed"}:
+            if (
+                conversation.status == "human_pending"
+                and conversation.paused_reason == DEVICE_REPAIR_HISTORY_REASON
+                and len(incoming_messages) == 1
+                and first.kind == "text"
+                and GENERAL_DELIVERY_QUESTION_RE.fullmatch(_fold_text(first.text))
+            ):
+                reply = _delivery_or_pickup_reply(
+                    self.agent.faq, first.text or "", force_delivery=True
+                )
+                await self._send_customer(first, reply)
+                self.repository.audit(
+                    "pending_handoff_delivery_reply",
+                    phone,
+                    {"protocol": protocol, "message_ids": stored_message_ids},
+                )
+                return
             self.repository.audit(
                 "message_held",
                 phone,

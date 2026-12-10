@@ -6,10 +6,73 @@ import time
 import pytest
 from sqlalchemy.orm import Session
 
+from app.agent import DEVICE_REPAIR_HISTORY_REASON
 from app.config import Settings
 from app.runtime import build_runtime
 from app.schemas import AgentDecision, InventoryItem
 from app.storage.database import MessageBatchRecord, MessageRecord, Repository, build_engine, utc_now
+
+
+@pytest.mark.asyncio
+async def test_ad_repair_history_handoff_still_answers_general_delivery(monkeypatch):
+    settings = Settings(
+        database_url="sqlite:///:memory:",
+        openai_api_key=None,
+        mercado_phone_api_key=None,
+        outbound_mode="disabled",
+    )
+    runtime = build_runtime(settings, offline=True)
+    phone = "5541999999999"
+    prepare_input = runtime.processor._prepare_input
+
+    async def prepare_ad(incoming):
+        if incoming.kind == "image":
+            return (
+                incoming.caption,
+                "Anúncio da loja: iPhone 14 Pro, 1 TB, Preto Espacial, 93% de bateria.",
+            )
+        return await prepare_input(incoming)
+
+    monkeypatch.setattr(runtime.processor, "_prepare_input", prepare_ad)
+
+    def text_message(message_id, message):
+        return {"messageId": message_id, "phone": phone, "text": {"message": message}}
+
+    try:
+        await runtime.processor.process_payload(text_message("greeting", "Boa tarde! Tudo bem?"))
+        await runtime.processor.process_batch(
+            [
+                {
+                    "messageId": "ad",
+                    "phone": phone,
+                    "image": {
+                        "caption": "Já passou por algum conserto?",
+                        "imageUrl": "https://example.com/ad.jpg",
+                    },
+                },
+                text_message("battery", "A bateria é original?"),
+            ],
+        )
+        await runtime.processor.process_payload(text_message("ack", "Ok"))
+        await runtime.processor.process_payload(text_message("delivery", "Vocês entregam?"))
+        await runtime.processor.process_payload(text_message("followup", "Oi?"))
+
+        conversation = runtime.repository.get_conversation(phone)
+        assert conversation.status == "human_pending"
+        assert conversation.paused_reason == DEVICE_REPAIR_HISTORY_REASON
+        history = runtime.repository.recent_messages(phone, limit=12)
+        replies = [entry["content"] for entry in history if entry["role"] == "assistant"]
+        assert len(replies) == 3
+        assert "passou por conserto e se a bateria é original" in replies[1]
+        assert "motoboy" in replies[2].lower()
+        assert "sedex" in replies[2].lower()
+
+        runtime.repository.set_conversation_status(phone, "human_active", DEVICE_REPAIR_HISTORY_REASON)
+        await runtime.processor.process_payload(text_message("human-delivery", "Vocês entregam?"))
+        history = runtime.repository.recent_messages(phone, limit=15)
+        assert [entry["content"] for entry in history if entry["role"] == "assistant"] == replies
+    finally:
+        await runtime.aclose()
 
 
 def test_debounce_batch_waits_and_coalesces_events():
