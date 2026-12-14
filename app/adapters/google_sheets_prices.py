@@ -16,24 +16,26 @@ class GoogleSheetsPricesCache(SafeGoogleSheetsCache):
     Installment rates are fixed in app.installments and are not read from Sheets.
     """
 
-    _snapshot_mtime_ns: int | None = None
+    _snapshot_identity: tuple[int, int, int] | None = None
 
     def _reload_shared_snapshot(self) -> None:
         # The admin app and WhatsApp worker share the file, but have separate memory.
         try:
-            mtime_ns = self.cache_path.stat().st_mtime_ns
-            if mtime_ns == self._snapshot_mtime_ns:
+            snapshot = self.cache_path.stat()
+            identity = (snapshot.st_dev, snapshot.st_ino, snapshot.st_mtime_ns)
+            if identity == self._snapshot_identity:
                 return
             payload = json.loads(self.cache_path.read_text(encoding="utf-8"))
             refreshed_at = float(payload["last_refresh"])
-            if refreshed_at > self.last_refresh:
+            # An atomic replacement can share both timestamps with the previous file.
+            if refreshed_at >= self.last_refresh:
                 products = [InventoryItem.model_validate(item) for item in payload["items"]]
                 if products:
                     self.items = products
                     self.rates = {}
                     self.last_refresh = refreshed_at
                     self.last_error = None
-            self._snapshot_mtime_ns = mtime_ns
+            self._snapshot_identity = identity
         except (OSError, ValueError, TypeError, KeyError):
             # A broken or missing file must not replace an in-memory catalog.
             return

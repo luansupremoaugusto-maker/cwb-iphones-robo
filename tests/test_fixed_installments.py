@@ -1,7 +1,12 @@
 from __future__ import annotations
 
+import os
+import time
+from types import SimpleNamespace
+
 import pytest
 
+from app.adapters import google_sheets_prices
 from app.adapters.google_sheets_prices import GoogleSheetsPricesCache
 from app.config import Settings
 from app.installments import FIXED_INSTALLMENT_RATES, simulate_installment
@@ -63,7 +68,13 @@ async def test_google_prices_cache_does_not_read_installment_tab(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_manual_price_refresh_replaces_worker_snapshot_before_ttl(tmp_path):
+@pytest.mark.parametrize("same_timestamp", [False, True])
+async def test_manual_price_refresh_replaces_worker_snapshot_before_ttl(
+    tmp_path, monkeypatch, same_timestamp,
+):
+    if same_timestamp:
+        now = time.time()
+        monkeypatch.setattr(google_sheets_prices, "time", SimpleNamespace(time=lambda: now))
     settings = Settings(google_sheets_enabled=True, google_sheets_cache_ttl_seconds=3600)
     cache_path = tmp_path / "prices.json"
     admin_client = PricesOnlyClient()
@@ -72,9 +83,13 @@ async def test_manual_price_refresh_replaces_worker_snapshot_before_ttl(tmp_path
     admin = GoogleSheetsPricesCache(admin_client, settings, cache_path=cache_path)
     worker = GoogleSheetsPricesCache(worker_client, settings, cache_path=cache_path)
     await worker.refresh(force=True)
+    assert (await worker.get("sheet:2")).name == "Apple Watch Series 11"
+    initial_snapshot = cache_path.stat()
 
     admin_client.model = "Apple Watch Series 12"
     await admin.refresh(force=True)
+    if same_timestamp:
+        os.utime(cache_path, ns=(initial_snapshot.st_atime_ns, initial_snapshot.st_mtime_ns))
 
     item = await worker.get("sheet:2")
     assert item.name == "Apple Watch Series 12"
