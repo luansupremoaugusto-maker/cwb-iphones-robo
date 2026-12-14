@@ -460,8 +460,13 @@ def _is_generic_iphone_list_request(text: str) -> bool:
         return False
     if _requested_catalog_colors(text, []):
         return False
+    asks_which_iphones = re.search(
+        r"\b(?:qual|quais)(?:\s+modelos?)?(?:\s+(?:voce|voces|vc|vcs))?\s+tem\b",
+        normalized,
+    )
     if (
         re.search(r"\bate\b", normalized)
+        or (not asks_which_iphones and re.search(r"\b(?:preciso|necessito) de\b", normalized))
         or any(
             marker in normalized
             for marker in (
@@ -474,8 +479,6 @@ def _is_generic_iphone_list_request(text: str) -> bool:
                 "aparelho",
                 "unidade",
                 "quantos",
-                "preciso de",
-                "necessito de",
             )
         )
         or re.search(r"\borcamento\b.{0,35}\d", normalized)
