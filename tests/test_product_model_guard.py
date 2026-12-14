@@ -3161,6 +3161,19 @@ async def test_generic_iphone_models_request_lists_every_iphone_without_other_ca
         )
         for generation in (16, 17)
     )
+    pix = await agent.respond(
+        "Preciso de um iPhone\nQual você tem ?\nSeria no Pix",
+        history=[
+            {"role": "user", "content": "Oi"},
+            {"role": "assistant", "content": "Oi! 😊 Como posso te ajudar?"},
+        ],
+    )
+    assert not pix.handoff
+    assert pix.reply.count("| Bat:") == 8
+    assert "MACBOOK" not in pix.reply.upper()
+    for item in cache.items:
+        assert item.name in pix.reply
+
     seminovos = await agent.respond(
         "Quais os iPhones seminovos disponíveis?",
         history=[
