@@ -43,3 +43,34 @@ async def test_normal_weekday_hours_are_unchanged(tmp_path, monkeypatch, today):
     decision = await build_agent(tmp_path).respond("A loja está aberta hoje?")
 
     assert "Atendemos hoje das 09:00 às 18:00" in decision.reply
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("question", "expected", "excluded", "handoff"),
+    [
+        ("Posso passar aí depois do Natal dia 28 às 10h?", "28/12/2026", "25/12", True),
+        ("Posso passar aí segunda-feira depois do Natal às 10h?", "28/12/2026", "25/12", True),
+        (
+            "Posso buscar dia 24/12 às 10h? Ou posso buscar dia 28/12 às 10h?",
+            "dentro do expediente", "24/12", False,
+        ),
+        (
+            "Posso buscar dia 28/12 às 10h? Ou posso buscar dia 24/12 às 10h?",
+            "24/12/2026", "dentro do expediente", False,
+        ),
+        ("Posso buscar dia 28/12 ou dia 24/12?", "24/12/2026", "28/12", False),
+        ("Como funciona o pagamento por Pix dia 24/12?", "Aceitamos PIX", "fechada", False),
+        ("A loja funciona dia 24/12?", "24/12/2026", "Aceitamos PIX", False),
+        ("Posso passar aí dia 24/12 às 10h?", "fechada na quinta-feira", "no quinta", False),
+        ("Posso passar aí dia 25/12 às 10h?", "fechada na sexta-feira", "no sexta", False),
+    ],
+)
+async def test_year_end_request_priority(tmp_path, monkeypatch, question, expected, excluded, handoff):
+    now = datetime(2026, 12, 23, 10, tzinfo=ZoneInfo("America/Sao_Paulo"))
+    monkeypatch.setattr(agent_module, "_store_now", lambda: now)
+    decision = await build_agent(tmp_path).respond(question)
+
+    assert expected in decision.reply
+    assert excluded not in decision.reply
+    assert decision.handoff is handoff
