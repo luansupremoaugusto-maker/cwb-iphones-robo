@@ -735,8 +735,20 @@ async def _try_combined_catalog_payment_methods(
     if catalog_decision.handoff:
         return catalog_decision
 
+    catalog_reply = catalog_decision.reply.rstrip()
+    requested = _requested_iphone_model_keys(catalog_query)
+    if len(requested) > 1:
+        mentioned = {
+            model for line in catalog_reply.splitlines()
+            for model in _requested_iphone_model_keys(line)
+        }
+        for number, variant in requested:
+            if (number, variant) not in mentioned and mentioned.intersection(requested):
+                label = f"iPhone {number} {variant.title()}".rstrip()
+                catalog_reply += f"\nNão encontrei preço confirmado para o {label} nas condições pedidas."
+
     return AgentDecision(
-        reply=f"{catalog_decision.reply.rstrip()}\n\n{payment_decision.reply.strip()}",
+        reply=f"{catalog_reply}\n\n{payment_decision.reply.strip()}",
         product_references=catalog_decision.product_references,
         image_urls=catalog_decision.image_urls,
         confidence="high",
