@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 import app.agent as _agent
 
 from app.agent import (
@@ -23,6 +25,17 @@ from app.agent import (
     timezone,
 )
 
+# One-off dates confirmed by the store; regular opening hours remain unchanged.
+_SPECIAL_CLOSURE_DATES = frozenset({
+    date(2026, 12, 24),
+    date(2026, 12, 25),
+    date(2026, 12, 31),
+    date(2027, 1, 1),
+})
+_YEAR_END_DAY_RE = re.compile(
+    r"\b(?:(?:vespera\s+(?:de|do)\s+)?(?:natal|ano[- ]novo)"
+    r"|reveillon|virada\s+do\s+ano)\b"
+)
 _READY_STOCK_PHRASE = re.compile(r"\bpronta\s+entrega\b")
 
 
@@ -56,7 +69,7 @@ def _today_label(now: datetime | None = None) -> str:
 
 def _is_business_weekday(now: datetime | None = None) -> bool:
     current = now or _store_now()
-    return current.weekday() < 5
+    return current.weekday() < 5 and current.date() not in _SPECIAL_CLOSURE_DATES
 
 def _is_physical_store_request(text: str) -> bool:
     normalized = _normalize(text)
@@ -498,6 +511,10 @@ def _pickup_schedule_reply(faq: FAQStore, text: str) -> str:
         "Atendemos de segunda a sexta, das 09:00 às 18:00. "
         "Aos sábados, domingos e feriados, a loja fica fechada."
     )
+
+    closure = _special_closure_for_store_request(text)
+    if closure is not None:
+        return _special_closure_reply(closure)
 
     if _is_same_day_pickup_request(text) and day_key is None:
         current = _store_now()
@@ -1129,6 +1146,37 @@ def _visit_date_for_request(
     return None
 
 
+def _special_closure_reply(day: datetime) -> str:
+    return (
+        f"Em {_today_label(day)}, a loja estará fechada, sem atendimento "
+        "nem retirada. Podemos combinar em outro dia de atendimento."
+    )
+
+
+def _special_closure_for_store_request(text: str) -> datetime | None:
+    """Catch dated closure questions not covered by the today/tomorrow routes."""
+    for clause in reversed(_visit_positive_clauses(text)):
+        normalized = _normalize(clause)
+        pickup = re.search(
+            r"\b(?:retir(?:ar|o|ada)|(?:posso|consigo|da pra|da para|vou)\s+"
+            r"(?:ir\s+)?(?:buscar|pegar))\b",
+            normalized,
+        )
+        store_hours = re.search(
+            r"\b(?:abrem?|abert[oa]s?|fechad[oa]s?|fecham?|atendem?|"
+            r"funcionam?|horario\s+(?:da\s+loja|de\s+atendimento))\b",
+            normalized,
+        )
+        if pickup or store_hours:
+            # Existing current-day handlers preserve answers to other questions.
+            if not pickup and re.search(r"\b(?:amanha|hoje|hj)\b", normalized):
+                continue
+            requested_day = _visit_date_in_clause(_normalize(clause), _store_now())
+            if requested_day is not None and requested_day.date() in _SPECIAL_CLOSURE_DATES:
+                return requested_day
+    return None
+
+
 def _visit_date_in_clause(normalized: str, current: datetime) -> datetime | None:
     numeric_date = re.search(
         r"\b(?P<day>0?[1-9]|[12]\d|3[01])/(?P<month>0?[1-9]|1[0-2])"
@@ -1156,6 +1204,21 @@ def _visit_date_in_clause(normalized: str, current: datetime) -> datetime | None
             if explicit_year or visit_day.date() >= current.date():
                 return visit_day
         return None
+
+    year_end_day = _YEAR_END_DAY_RE.search(normalized)
+    if year_end_day:
+        holiday = year_end_day.group()
+        if holiday.endswith("natal"):
+            month, day = 12, 24 if holiday.startswith("vespera") else 25
+        elif holiday.startswith("vespera") or holiday in {"reveillon", "virada do ano"}:
+            month, day = 12, 31
+        else:
+            month, day = 1, 1
+        requested = current.replace(month=month, day=day)
+        if requested.date() < current.date():
+            requested = requested.replace(year=current.year + 1)
+        if requested.date() in _SPECIAL_CLOSURE_DATES:
+            return requested
 
     day_only = re.search(r"\bdia\s+(0?[1-9]|[12]\d|3[01])\b(?!/)", normalized)
     if day_only:
