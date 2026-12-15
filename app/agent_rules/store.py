@@ -1155,6 +1155,8 @@ def _special_closure_reply(day: datetime) -> str:
 
 def _special_closure_for_store_request(text: str) -> datetime | None:
     """Catch dated closure questions not covered by the today/tomorrow routes."""
+    current = _store_now()
+    alternative = None
     for clause in reversed(_visit_positive_clauses(text)):
         normalized = _normalize(clause)
         pickup = re.search(
@@ -1164,16 +1166,29 @@ def _special_closure_for_store_request(text: str) -> datetime | None:
         )
         store_hours = re.search(
             r"\b(?:abrem?|abert[oa]s?|fechad[oa]s?|fecham?|atendem?|"
-            r"funcionam?|horario\s+(?:da\s+loja|de\s+atendimento))\b",
+            r"funcionam|(?:loja|unidade|escritorio)\s+(?:vai\s+)?funcionar?|funciona\s+(?:a loja|o escritorio)|"
+            r"horario\s+(?:da\s+loja|de\s+atendimento))\b",
             normalized,
         )
-        if pickup or store_hours:
-            # Existing current-day handlers preserve answers to other questions.
-            if not pickup and re.search(r"\b(?:amanha|hoje|hj)\b", normalized):
-                continue
-            requested_day = _visit_date_in_clause(_normalize(clause), _store_now())
-            if requested_day is not None and requested_day.date() in _SPECIAL_CLOSURE_DATES:
-                return requested_day
+        if not (pickup or store_hours):
+            # Only a standalone date can inherit the preceding store intent.
+            if re.fullmatch(
+                r"(?:(?:no|na|em) )?(?:(?:dia )?\d{1,2}(?:/\d{1,2}(?:/\d{4})?)?|"
+                r"amanha|hoje|(?:segunda|terca|quarta|quinta|sexta)(?:[- ]feira)?|sabado|domingo)"
+                r"(?: (?:as )?\d{1,2}(?:[h:]\d{0,2})?)?",
+                normalized,
+            ):
+                alternative = alternative or _visit_date_in_clause(normalized, current)
+            else:
+                alternative = None
+            continue
+        requested_day = alternative or _visit_date_in_clause(normalized, current)
+        if requested_day is None:
+            continue
+        # Existing current-day handlers preserve answers to other questions.
+        if not alternative and not pickup and re.search(r"\b(?:amanha|hoje|hj)\b", normalized):
+            return None
+        return requested_day if requested_day.date() in _SPECIAL_CLOSURE_DATES else None
     return None
 
 
@@ -1205,6 +1220,12 @@ def _visit_date_in_clause(normalized: str, current: datetime) -> datetime | None
                 return visit_day
         return None
 
+    day_only = re.search(r"\bdia\s+(0?[1-9]|[12]\d|3[01])\b(?!/)", normalized)
+    match = re.search(
+        r"\b(segunda(?:[- ]feira)?|terca(?:[- ]feira)?|quarta(?:[- ]feira)?|"
+        r"quinta(?:[- ]feira)?|sexta(?:[- ]feira)?|sabado|domingo)\b",
+        normalized,
+    )
     year_end_day = _YEAR_END_DAY_RE.search(normalized)
     if year_end_day:
         holiday = year_end_day.group()
@@ -1217,10 +1238,15 @@ def _visit_date_in_clause(normalized: str, current: datetime) -> datetime | None
         requested = current.replace(month=month, day=day)
         if requested.date() < current.date():
             requested = requested.replace(year=current.year + 1)
-        if requested.date() in _SPECIAL_CLOSURE_DATES:
+        # A matching day number qualifies the holiday even before its month.
+        same_day = day_only and int(day_only.group(1)) == day
+        standalone = not day_only and not re.search(r"\b(?:hoje|hj|amanha)\b", normalized) and (
+            not match
+            or re.fullmatch(r"\s+(?:de|do|da|no|na)\s+", normalized[match.end():year_end_day.start()])
+        )
+        if (same_day or standalone) and requested.date() in _SPECIAL_CLOSURE_DATES:
             return requested
 
-    day_only = re.search(r"\bdia\s+(0?[1-9]|[12]\d|3[01])\b(?!/)", normalized)
     if day_only:
         day = int(day_only.group(1))
         for month_offset in range(12):
@@ -1237,11 +1263,6 @@ def _visit_date_in_clause(normalized: str, current: datetime) -> datetime | None
     if re.search(r"\bamanha\b", normalized):
         return current + timedelta(days=1)
 
-    match = re.search(
-        r"\b(segunda(?:[- ]feira)?|terca(?:[- ]feira)?|quarta(?:[- ]feira)?|"
-        r"quinta(?:[- ]feira)?|sexta(?:[- ]feira)?|sabado|domingo)\b",
-        normalized,
-    )
     if not match:
         return None
 
@@ -1268,8 +1289,9 @@ def _visit_day_reply(visit_day: datetime) -> str:
             f"Entendi 😊 Podemos marcar sua visita para {day_label}, das 09:00 às 18:00, "
             "com horário marcado. Qual horário fica melhor para você?"
         )
+    article = "na" if visit_day.weekday() < 5 else "no"
     return (
-        f"A loja fica fechada no {day_label}. Podemos solicitar sua visita em um dia de "
+        f"A loja fica fechada {article} {day_label}. Podemos solicitar sua visita em um dia de "
         "atendimento, com horário marcado. Qual dia e horário ficam melhores para você?"
     )
 
