@@ -9,6 +9,8 @@ from app.agent_rules.store import (
     _declines_visit_day,
     _is_tomorrow_store_status_request,
     _requests_first_visit_slot,
+    _special_closure_for_store_request,
+    _special_closure_reply,
     _store_now,
     _visit_positive_clauses,
     _VISIT_DATE_CORRECTION_RE,
@@ -232,6 +234,12 @@ def _try_current_day_information(self, text: str) -> AgentDecision | None:
     if _is_tomorrow_store_status_request(text):
         return AgentDecision(
             reply=_tomorrow_store_reply(self.faq, include_physical_store=False),
+            confidence="high",
+        )
+    closed_day = _special_closure_for_store_request(text)
+    if closed_day is not None:
+        return AgentDecision(
+            reply=_special_closure_reply(closed_day),
             confidence="high",
         )
     if _is_today_store_status_request(text):
