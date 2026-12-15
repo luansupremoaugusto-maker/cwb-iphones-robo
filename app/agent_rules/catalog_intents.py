@@ -453,7 +453,9 @@ def _iphone_list_condition(normalized: str) -> str | None:
     match = re.fullmatch(
         r"(?:e |quero (?:ver )?|(?:me )?(?:manda|envia) )?"
         r"(?:(?:todos )?os |todos |(?:todas )?as opcoes de |(?:a )?lista (?:de|dos) )"
-        r"(?:iphones? )?(semi ?novos|lacrados)(?: disponiveis)?[?!.]*",
+        r"(?:iphones? )?((?:tanto )?semi ?novos (?:e|quanto) lacrados|"
+        r"(?:tanto )?lacrados (?:e|quanto) semi ?novos|semi ?novos|lacrados)"
+        r"(?: disponiveis)?[?!.]*",
         normalized,
     )
     return match.group(1) if match else None
@@ -462,6 +464,11 @@ def _iphone_list_condition(normalized: str) -> str | None:
 def _is_generic_iphone_list_request(text: str) -> bool:
     normalized = _normalize(text)
     if _iphone_list_condition(normalized):
+        return True
+    if re.fullmatch(
+        r"(?:quero (?:ver )?|(?:me )?(?:manda|envia) )?todos (?:os )?iphones?[?!.]*",
+        normalized,
+    ):
         return True
     if not re.search(r"\biphones?\b", normalized):
         return False
@@ -538,7 +545,7 @@ def _is_new_model_list_request(text: str) -> bool:
 def _is_sealed_iphone_list_request(text: str) -> bool:
     """Recognize a sealed-cell-phone request that must exclude Apple accessories."""
     normalized = _normalize(text)
-    if not normalized:
+    if not normalized or _has_seminovo_reference(normalized):
         return False
     if _iphone_list_condition(normalized) == "lacrados":
         return True

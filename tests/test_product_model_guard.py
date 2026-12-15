@@ -3213,14 +3213,21 @@ async def test_generic_iphone_models_request_lists_every_iphone_without_other_ca
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("request_text", [
-    "E os lacrados?",
-    "Todos os lacrados",
-    "Quero todas as opções de lacrados",
-    "Todos os lacrados disponíveis",
-    "Todos os iPhones lacrados",
+@pytest.mark.parametrize(("request_text", "include_used"), [
+    ("E os lacrados?", False),
+    ("Todos os lacrados", False),
+    ("Quero todas as opções de lacrados", False),
+    ("Todos os lacrados disponíveis", False),
+    ("Todos os iPhones lacrados", False),
+    ("Todos os iPhones disponíveis", True),
+    ("Todos os iPhones disponíveis, tanto seminovos quanto lacrados", True),
+    ("Quais iPhones vocês têm, lacrados e seminovos?", True),
+    ("Todos os iPhones seminovos e lacrados", True),
+    ("Todos os iPhones", True),
+    ("Todos os seminovos e lacrados", True),
+    ("Quero todas as opções de lacrados e semi novos", True),
 ])
-async def test_all_sealed_iphones_after_specific_seminovo(tmp_path, request_text):
+async def test_iphone_list_after_specific_seminovo(tmp_path, request_text, include_used):
     settings = Settings(google_sheets_enabled=True, mercado_cache_ttl_seconds=60)
     sealed = SealedCatalog()
     sealed.items = [
@@ -3249,7 +3256,9 @@ async def test_all_sealed_iphones_after_specific_seminovo(tmp_path, request_text
     assert not response.handoff
     assert "IPHONE 15" in reply and "IPHONE 16" in reply
     assert "256" in reply and "LACRADO" in reply
-    assert "SEMINOVO" not in reply and "MACBOOK" not in reply
+    assert "MACBOOK" not in reply
+    assert ("SEMINOVO" in reply) == include_used
+    assert reply.count("| BAT:") == (3 if include_used else 2)
 
 
 @pytest.mark.asyncio
