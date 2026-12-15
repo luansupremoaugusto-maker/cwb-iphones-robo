@@ -449,14 +449,19 @@ def _is_all_iphone_17_line_request(text: str) -> bool:
         )
     )
 
-def _is_generic_iphone_list_request(text: str) -> bool:
-    normalized = _normalize(text)
-    if re.fullmatch(
+def _iphone_list_condition(normalized: str) -> str | None:
+    match = re.fullmatch(
         r"(?:e |quero (?:ver )?|(?:me )?(?:manda|envia) )?"
         r"(?:(?:todos )?os |todos |(?:todas )?as opcoes de |(?:a )?lista (?:de|dos) )"
-        r"(?:iphones? )?semi ?novos(?: disponiveis)?[?!.]*",
+        r"(?:iphones? )?(semi ?novos|lacrados)(?: disponiveis)?[?!.]*",
         normalized,
-    ):
+    )
+    return match.group(1) if match else None
+
+
+def _is_generic_iphone_list_request(text: str) -> bool:
+    normalized = _normalize(text)
+    if _iphone_list_condition(normalized):
         return True
     if not re.search(r"\biphones?\b", normalized):
         return False
@@ -535,6 +540,8 @@ def _is_sealed_iphone_list_request(text: str) -> bool:
     normalized = _normalize(text)
     if not normalized:
         return False
+    if _iphone_list_condition(normalized) == "lacrados":
+        return True
     if not re.search(r"\b(?:celulares?|telefones?|iphones?)\b", normalized):
         return False
     if not re.search(r"\blacrados?\b", normalized):
