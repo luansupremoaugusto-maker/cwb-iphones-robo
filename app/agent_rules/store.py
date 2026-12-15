@@ -1221,6 +1221,32 @@ def _visit_date_in_clause(normalized: str, current: datetime) -> datetime | None
         return None
 
     day_only = re.search(r"\bdia\s+(0?[1-9]|[12]\d|3[01])\b(?!/)", normalized)
+    match = re.search(
+        r"\b(segunda(?:[- ]feira)?|terca(?:[- ]feira)?|quarta(?:[- ]feira)?|"
+        r"quinta(?:[- ]feira)?|sexta(?:[- ]feira)?|sabado|domingo)\b",
+        normalized,
+    )
+    year_end_day = _YEAR_END_DAY_RE.search(normalized)
+    if year_end_day:
+        holiday = year_end_day.group()
+        if holiday.endswith("natal"):
+            month, day = 12, 24 if holiday.startswith("vespera") else 25
+        elif holiday.startswith("vespera") or holiday in {"reveillon", "virada do ano"}:
+            month, day = 12, 31
+        else:
+            month, day = 1, 1
+        requested = current.replace(month=month, day=day)
+        if requested.date() < current.date():
+            requested = requested.replace(year=current.year + 1)
+        # A matching day number qualifies the holiday even before its month.
+        same_day = day_only and int(day_only.group(1)) == day
+        standalone = not day_only and not re.search(r"\b(?:hoje|hj|amanha)\b", normalized) and (
+            not match
+            or re.fullmatch(r"\s+(?:de|do|da|no|na)\s+", normalized[match.end():year_end_day.start()])
+        )
+        if (same_day or standalone) and requested.date() in _SPECIAL_CLOSURE_DATES:
+            return requested
+
     if day_only:
         day = int(day_only.group(1))
         for month_offset in range(12):
@@ -1237,28 +1263,6 @@ def _visit_date_in_clause(normalized: str, current: datetime) -> datetime | None
     if re.search(r"\bamanha\b", normalized):
         return current + timedelta(days=1)
 
-    match = re.search(
-        r"\b(segunda(?:[- ]feira)?|terca(?:[- ]feira)?|quarta(?:[- ]feira)?|"
-        r"quinta(?:[- ]feira)?|sexta(?:[- ]feira)?|sabado|domingo)\b",
-        normalized,
-    )
-    year_end_day = _YEAR_END_DAY_RE.search(normalized)
-    if year_end_day and (
-        not match
-        or re.fullmatch(r"\s+(?:de|do|da|no|na)\s+", normalized[match.end():year_end_day.start()])
-    ):
-        holiday = year_end_day.group()
-        if holiday.endswith("natal"):
-            month, day = 12, 24 if holiday.startswith("vespera") else 25
-        elif holiday.startswith("vespera") or holiday in {"reveillon", "virada do ano"}:
-            month, day = 12, 31
-        else:
-            month, day = 1, 1
-        requested = current.replace(month=month, day=day)
-        if requested.date() < current.date():
-            requested = requested.replace(year=current.year + 1)
-        if requested.date() in _SPECIAL_CLOSURE_DATES:
-            return requested
     if not match:
         return None
 

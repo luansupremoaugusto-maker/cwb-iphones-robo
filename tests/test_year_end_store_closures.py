@@ -11,6 +11,8 @@ from test_visit_scheduling import build_agent
 @pytest.mark.parametrize(
     ("today", "question", "date_label"),
     [
+        ((2026, 11, 23), "Posso passar aí no Natal dia 25 às 10h?", "25/12/2026"),
+        ((2026, 11, 23), "Posso passar aí dia 1 de Ano Novo às 10h?", "01/01/2027"),
         ((2026, 12, 24), "A loja está aberta hoje?", "24/12/2026"),
         ((2026, 12, 24), "Amanhã vocês estão atendendo?", "25/12/2026"),
         ((2026, 12, 28), "Posso passar aí dia 31/12 às 10h?", "31/12/2026"),
