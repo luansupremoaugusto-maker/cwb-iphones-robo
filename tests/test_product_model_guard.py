@@ -3213,6 +3213,46 @@ async def test_generic_iphone_models_request_lists_every_iphone_without_other_ca
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("request_text", [
+    "E os lacrados?",
+    "Todos os lacrados",
+    "Quero todas as opções de lacrados",
+    "Todos os lacrados disponíveis",
+    "Todos os iPhones lacrados",
+])
+async def test_all_sealed_iphones_after_specific_seminovo(tmp_path, request_text):
+    settings = Settings(google_sheets_enabled=True, mercado_cache_ttl_seconds=60)
+    sealed = SealedCatalog()
+    sealed.items = [
+        _sealed_item("iphone-15", "iPhone 15", "128 GB", 4100),
+        _sealed_item("iphone-16", "iPhone 16", "256 GB", 5100),
+        _sealed_item("macbook", "MacBook Air", "512 GB", 8500),
+    ]
+    cache = StoreCatalogCache(
+        EmptyMercadoClient(), settings, cache_path=tmp_path / "inventory.json", sealed_cache=sealed,
+    )
+    cache.items = [
+        InventoryItem(
+            external_id="used-15", name="iPhone 15", category="Celular", capacity="128 GB",
+            color="ROSA", condition="SEMINOVO", availability="Disponivel para venda",
+            quantity=1, price_brl=2800, search_text="iphone 15 rosa 128 gb celular seminovo",
+        ),
+    ]
+    cache.last_refresh = time.time()
+    agent = AgentService(cache, FAQStore(settings.faq_file), settings, offline=True)
+    response = await agent.respond(request_text, history=[
+        {"role": "user", "content": "Gostaria de um iPhone 15"},
+        {"role": "user", "content": "128"},
+        {"role": "assistant", "content": "IPHONE 15 — ROSA — 128GB — SEMINOVO"},
+    ])
+    reply = response.reply.upper()
+    assert not response.handoff
+    assert "IPHONE 15" in reply and "IPHONE 16" in reply
+    assert "256" in reply and "LACRADO" in reply
+    assert "SEMINOVO" not in reply and "MACBOOK" not in reply
+
+
+@pytest.mark.asyncio
 async def test_generic_iphone_list_filters_an_explicit_capacity(tmp_path):
     settings = Settings(google_sheets_enabled=True, mercado_cache_ttl_seconds=60)
     sealed = SealedCatalog()
