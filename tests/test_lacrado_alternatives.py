@@ -1263,3 +1263,44 @@ async def test_phone_only_and_separate_charger_question_uses_recent_seminovo_con
     assert "homologados pela anatel" in reply
     assert "apenas o cabo original" not in reply
     assert "nao localizei uma opcao" not in reply
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("both_available", [False, True])
+async def test_pro_max_payment_after_two_model_quote(tmp_path, both_available):
+    agent = build_agent(tmp_path)
+    agent.cache.sealed_cache.items = [
+        _sealed_item("pm18", "iPhone 18 Pro Max", "256 GB", 9400),
+        _sealed_item("pm18-large", "iPhone 18 Pro Max", "512 GB", 11000),
+    ]
+    agent.cache.sealed_cache.items[0].colors = "Bordô | Glacial | Preto | Prateado"
+    if both_available:
+        agent.cache.sealed_cache.items.append(
+            _sealed_item("pm17", "iPhone 17 Pro Max", "256 GB", 8200)
+        )
+    history = []
+    for text in [
+        "Gostaria de ver os valores do iPhone 17 pro max 256gb\n"
+        "Ou 18 pro max 256gb\n\nE condições de pagamento por favor",
+        "E quais condições de pagamento?",
+    ]:
+        response = await agent.respond(text, history=history)
+        assert "PIX" in response.reply.upper()
+        history.extend([
+            {"role": "user", "content": text},
+            {"role": "assistant", "content": response.reply},
+        ])
+    quote = history[1]["content"]
+    assert "iPhone 18 Pro Max" in quote and "9.400,00" in quote
+    assert "iPhone 17 Pro Max" in quote
+    assert ("8.200,00" in quote) == both_available
+
+    decision = await agent.respond("Qual valor da parcela em 18x?", history=history)
+    assert not decision.handoff
+    assert "iPhone 18 Pro Max 256 GB" in decision.reply
+    assert ("iPhone 17 Pro Max" in decision.reply) == both_available
+    assert "512 GB" not in decision.reply
+    assert "seminovo" not in decision.reply.lower()
+    for count in range(1, 19):
+        assert decision.reply.count(f"\n{count}x de R$") == (2 if both_available else 1)
+    assert "18x de R$ 646,31" in decision.reply

@@ -564,7 +564,7 @@ def _is_independent_payment_methods_request(text: str) -> bool:
     normalized = _normalize(text)
     if not normalized:
         return False
-    if re.search(r"\b(?:forma[s]?|metodo[s]?|meio[s]?)\s+de\s+pagamento\b", normalized):
+    if re.search(r"\b(?:forma[s]?|metodo[s]?|meio[s]?|condicoes)\s+de\s+pagamento\b", normalized):
         return True
     asks_about_payment_methods = re.search(
         r"\b(?:aceita(?:m)?|posso\s+pagar|pagar\s+com)\b",

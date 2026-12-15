@@ -172,7 +172,7 @@ def _is_payment_methods_question(text: str) -> bool:
         return False
     has_method = bool(re.search(r"\b(?:pix|dinheiro|debito|credito|cartao|cartoes)\b", normalized))
     has_generic_payment_method_phrase = bool(
-        re.search(r"\b(?:forma[s]?|metodo[s]?|modelo[s]?)\s+de\s+pagamento\b", normalized)
+        re.search(r"\b(?:forma[s]?|metodo[s]?|modelo[s]?|condicoes)\s+de\s+pagamento\b", normalized)
     )
     has_short_payment_question = bool(
         re.fullmatch(
@@ -1817,17 +1817,23 @@ def _recent_priced_catalog_options(
     text: str,
     history: list[dict[str, str]] | None,
 ) -> tuple[str, ...]:
-    """Recover the exact iPhone options referred to by a plural payment question."""
+    """Recover priced iPhones for plural questions or a follow-up to a two-model quote."""
     normalized = _normalize(text)
     if not _requested_installments(text) or _has_product_reference(normalized):
         return ()
-    if not re.search(
+    plain_question = re.fullmatch(
+        r"(?:e )?(?:qual (?:o )?)?valor (?:da|das) parcelas? em \d{1,2}\s*x[?!.]*",
+        normalized,
+    )
+    if not plain_question and not re.search(
         r"\b(?:deles|delas|de todos|de todas|os dois|as duas|ambos|ambas|cada um|cada uma)\b",
         normalized,
     ):
         return ()
 
-    for entry in reversed((history or [])[-8:]):
+    recent = (history or [])[-8:]
+    for index in reversed(range(len(recent))):
+        entry = recent[index]
         content = entry.get("content", "")
         if entry.get("role") == "user" and _has_product_reference(_normalize(content)):
             break
@@ -1850,6 +1856,20 @@ def _recent_priced_catalog_options(
             details.append(price_and_battery.split("|", 1)[0].strip())
             options.append(" ".join(details))
         if options:
+            if plain_question:
+                request = next(
+                    (
+                        turn["content"]
+                        for turn in reversed(recent[:index])
+                        if turn.get("role") == "user"
+                        and _has_product_reference(_normalize(turn.get("content", "")))
+                    ),
+                    "",
+                )
+                models = _requested_iphone_model_keys(request)
+                offered = {key for option in options for key in _requested_iphone_model_keys(option)}
+                if len(models) != 2 or len(offered) != len(options) or not offered.issubset(models):
+                    return ()
             return tuple(dict.fromkeys(options))
         if _has_product_reference(_normalize(content)):
             break
