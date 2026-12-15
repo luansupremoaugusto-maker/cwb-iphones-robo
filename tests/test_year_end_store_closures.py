@@ -74,3 +74,22 @@ async def test_year_end_request_priority(tmp_path, monkeypatch, question, expect
     assert expected in decision.reply
     assert excluded not in decision.reply
     assert decision.handoff is handoff
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("question", "date_label"),
+    [
+        ("Posso retirar dia 24/12 às 10h? Vou pagar dia 28/12.", "24/12/2026"),
+        ("O escritório funciona quinta-feira dia 24/12?", "24/12/2026"),
+        ("Posso passar aí na sexta-feira de Natal às 10h?", "25/12/2026"),
+    ],
+)
+async def test_closure_with_additional_context(tmp_path, monkeypatch, question, date_label):
+    now = datetime(2026, 12, 15, 10, tzinfo=ZoneInfo("America/Sao_Paulo"))
+    monkeypatch.setattr(agent_module, "_store_now", lambda: now)
+    decision = await build_agent(tmp_path).respond(question)
+
+    assert date_label in decision.reply
+    assert "fechada" in decision.reply
+    assert not decision.handoff

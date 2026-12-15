@@ -1156,16 +1156,9 @@ def _special_closure_reply(day: datetime) -> str:
 def _special_closure_for_store_request(text: str) -> datetime | None:
     """Catch dated closure questions not covered by the today/tomorrow routes."""
     current = _store_now()
-    requested_day = None
+    alternative = None
     for clause in reversed(_visit_positive_clauses(text)):
         normalized = _normalize(clause)
-        # A short alternative ("ou dia 24?") inherits only the preceding intent.
-        if requested_day is None:
-            requested_day = _visit_date_in_clause(normalized, current)
-        if requested_day is None:
-            continue
-        if requested_day.date() not in _SPECIAL_CLOSURE_DATES:
-            return None
         pickup = re.search(
             r"\b(?:retir(?:ar|o|ada)|(?:posso|consigo|da pra|da para|vou)\s+"
             r"(?:ir\s+)?(?:buscar|pegar))\b",
@@ -1173,17 +1166,29 @@ def _special_closure_for_store_request(text: str) -> datetime | None:
         )
         store_hours = re.search(
             r"\b(?:abrem?|abert[oa]s?|fechad[oa]s?|fecham?|atendem?|"
-            r"funcionam|(?:loja|unidade)\s+(?:vai\s+)?funcionar?|funciona\s+a loja|"
+            r"funcionam|(?:loja|unidade|escritorio)\s+(?:vai\s+)?funcionar?|funciona\s+(?:a loja|o escritorio)|"
             r"horario\s+(?:da\s+loja|de\s+atendimento))\b",
             normalized,
         )
-        if pickup or store_hours:
-            # Existing current-day handlers preserve answers to other questions.
-            if not pickup and re.search(r"\b(?:amanha|hoje|hj)\b", normalized):
-                return None
-            return requested_day
-        if not re.match(r"^(?:(?:no|na|em) )?(?:dia |\d{1,2}/|amanha\b|hoje\b)", normalized):
+        if not (pickup or store_hours):
+            # Only a standalone date can inherit the preceding store intent.
+            if re.fullmatch(
+                r"(?:(?:no|na|em) )?(?:(?:dia )?\d{1,2}(?:/\d{1,2}(?:/\d{4})?)?|"
+                r"amanha|hoje|(?:segunda|terca|quarta|quinta|sexta)(?:[- ]feira)?|sabado|domingo)"
+                r"(?: (?:as )?\d{1,2}(?:[h:]\d{0,2})?)?",
+                normalized,
+            ):
+                alternative = alternative or _visit_date_in_clause(normalized, current)
+            else:
+                alternative = None
+            continue
+        requested_day = alternative or _visit_date_in_clause(normalized, current)
+        if requested_day is None:
+            continue
+        # Existing current-day handlers preserve answers to other questions.
+        if not alternative and not pickup and re.search(r"\b(?:amanha|hoje|hj)\b", normalized):
             return None
+        return requested_day if requested_day.date() in _SPECIAL_CLOSURE_DATES else None
     return None
 
 
@@ -1237,21 +1242,24 @@ def _visit_date_in_clause(normalized: str, current: datetime) -> datetime | None
         r"quinta(?:[- ]feira)?|sexta(?:[- ]feira)?|sabado|domingo)\b",
         normalized,
     )
+    year_end_day = _YEAR_END_DAY_RE.search(normalized)
+    if year_end_day and (
+        not match
+        or re.fullmatch(r"\s+(?:de|do|da|no|na)\s+", normalized[match.end():year_end_day.start()])
+    ):
+        holiday = year_end_day.group()
+        if holiday.endswith("natal"):
+            month, day = 12, 24 if holiday.startswith("vespera") else 25
+        elif holiday.startswith("vespera") or holiday in {"reveillon", "virada do ano"}:
+            month, day = 12, 31
+        else:
+            month, day = 1, 1
+        requested = current.replace(month=month, day=day)
+        if requested.date() < current.date():
+            requested = requested.replace(year=current.year + 1)
+        if requested.date() in _SPECIAL_CLOSURE_DATES:
+            return requested
     if not match:
-        year_end_day = _YEAR_END_DAY_RE.search(normalized)
-        if year_end_day:
-            holiday = year_end_day.group()
-            if holiday.endswith("natal"):
-                month, day = 12, 24 if holiday.startswith("vespera") else 25
-            elif holiday.startswith("vespera") or holiday in {"reveillon", "virada do ano"}:
-                month, day = 12, 31
-            else:
-                month, day = 1, 1
-            requested = current.replace(month=month, day=day)
-            if requested.date() < current.date():
-                requested = requested.replace(year=current.year + 1)
-            if requested.date() in _SPECIAL_CLOSURE_DATES:
-                return requested
         return None
 
     weekday = match.group(1).split("-")[0].split(" ")[0]
