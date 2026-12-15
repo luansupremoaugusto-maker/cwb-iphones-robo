@@ -3189,6 +3189,28 @@ async def test_generic_iphone_models_request_lists_every_iphone_without_other_ca
     assert "LACRADO" not in seminovos.reply.upper()
     assert "MACBOOK" not in seminovos.reply.upper()
 
+    history = [
+        {"role": "user", "content": "Gostaria de um iPhone 15"},
+        {"role": "user", "content": "128"},
+        {"role": "user", "content": "N teria lacrado?"},
+        {"role": "user", "content": "Quais iPhone lacrado vcs teriam?"},
+    ]
+    sealed_list = await agent.respond(history[-1]["content"], history=history[:-1])
+    history.append({"role": "assistant", "content": sealed_list.reply})
+    for request in (
+        "E os semi novos?",
+        "Todos os seminovos",
+        "Quero todas as opções de seminovos",
+        "Todos os seminovos disponíveis",
+    ):
+        response = await agent.respond(request, history=history)
+        assert not response.handoff
+        assert response.reply == seminovos.reply, request
+        history.extend([
+            {"role": "user", "content": request},
+            {"role": "assistant", "content": "IPHONE 15 PLUS — ROSA — 128GB — SEMINOVO"},
+        ])
+
 
 @pytest.mark.asyncio
 async def test_generic_iphone_list_filters_an_explicit_capacity(tmp_path):

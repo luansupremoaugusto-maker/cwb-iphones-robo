@@ -451,6 +451,13 @@ def _is_all_iphone_17_line_request(text: str) -> bool:
 
 def _is_generic_iphone_list_request(text: str) -> bool:
     normalized = _normalize(text)
+    if re.fullmatch(
+        r"(?:e |quero (?:ver )?|(?:me )?(?:manda|envia) )?"
+        r"(?:(?:todos )?os |todos |(?:todas )?as opcoes de |(?:a )?lista (?:de|dos) )"
+        r"(?:iphones? )?semi ?novos(?: disponiveis)?[?!.]*",
+        normalized,
+    ):
+        return True
     if not re.search(r"\biphones?\b", normalized):
         return False
     all_line_request = _is_all_iphone_17_line_request(text)
