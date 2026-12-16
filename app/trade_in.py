@@ -230,10 +230,10 @@ _EXPLICIT_PART_ONLY_OFFER_RE = re.compile(
     re.IGNORECASE,
 )
 _PRICE_BUYBACK_RE = re.compile(
-    r"\b(?:quanto|qual\s+(?:o\s+)?valor)\s+(?:voce|voces|vcs|a\s+loja)\s+"
+    r"\b(?:quantos?|qual\s+(?:o\s+)?valor)\s+(?:voce|voces|vcs|a\s+loja)\s+"
     r"(?:estao\s+)?(?:pagando|paga|pagam|pagaria|pagariam)\s+"
     r"(?:em|no|na|num|numa|pelo|pela|por)\b"
-    r"|\bquanto\s+(?:dari\w*|paga|pagam|pagari\w*|pegari\w*)\s+"
+    r"|\bquantos?\s+(?:dari\w*|paga|pagam|pagari\w*|pegari\w*)\s+"
     r"(?:em|no|na|num|numa|pelo|pela|por)\b"
     r"|\b(?:preco|valor)\s+(?:que\s+)?(?:voces|vcs|a\s+loja)\s+"
     r"(?:estao\s+)?(?:pagando|paga|pagam|pagaria|pagariam)\s+"
