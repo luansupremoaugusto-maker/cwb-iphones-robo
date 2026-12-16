@@ -1994,6 +1994,22 @@ def _product_context_query(
 
     parts: list[str] = []
     product_answer_index: int | None = None
+    # A confirmed unit offer may be more precise than the original screenshot.
+    if image_anchor and history and len(history) >= 3 and is_photo_offer_confirmation(current, history):
+        offer = history[-1].get("content", "")
+        selection = _CATALOG_BATTERY_UNIT_SELECTION_RE.fullmatch(
+            _normalize(history[-2].get("content", ""))
+        )
+        if (
+            selection
+            and history[-2].get("role") == "user"
+            and history[-1].get("role") == "assistant"
+            and len(_requested_iphone_model_keys(offer)) == 1
+            and len(_requested_capacity_keys(offer)) == 1
+            and _requested_battery_health(offer) == float(selection["health"].replace(",", "."))
+            and len(re.findall(r"\d+\s*%", offer)) == 1
+        ):
+            return f"{offer}\n{current}"
     if not image_anchor:
         for index, role, content in reversed(entries):
             if index >= anchor_index and role == "assistant" and is_specific_product_answer(content):
@@ -2209,7 +2225,8 @@ _BARE_MODEL_SELECTION_REPLY_RE = re.compile(
 
 
 _CATALOG_BUYER_INTEREST_RE = re.compile(
-    r"\b(?:fiquei|estou|to|tô)\s+interessad[oa]\b"
+    r"\bgostaria de saber informacoes sobre (?:esse|este) (?:celular|aparelho)(?: aqui)?$"
+    r"|\b(?:fiquei|estou|to|tô)\s+interessad[oa]\b"
     r"|\bme\s+interessei\s+(?:no|na|em|nesse|nessa|neste|nesta)\b"
     r"|\bteria\s+interesse\s+(?:nesse|nessa|neste|nesta)\b"
     r"|\btenho\s+(?:o\s+)?interesse\s+(?:no|na|em|nesse|nessa|neste|nesta)\b",
