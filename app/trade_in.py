@@ -552,6 +552,18 @@ _PERSONAL_PHONE_EXCHANGE_RE = re.compile(
     r"\b(?:quer(?:ia|o)|gostaria\s+de|pretendo)\s+"
     r"(?:trocar|tocar)\s+(?:o\s+)?meu\s+(?:celular|iphone|aparelho)\b",
 )
+_TRADE_STORAGE = r"\d{1,4}\s*(?:gb|tb)\b"
+_OFFERED_PHONE_WITH_STORAGE = (
+    rf"(?:um\s+)?(?:iphone\s*)?{_TRADE_UP_MODEL}\b\s+(?:de\s+)?{_TRADE_STORAGE}"
+)
+_STOCK_BEFORE_TRADE_RE = re.compile(
+    rf"\btem\s+(?:o\s+)?(?:iphone\s*)?(?P<model>{_TRADE_UP_MODEL})\b"
+    rf"\s+(?:de\s+)?(?P<size>{_TRADE_STORAGE})"
+    rf"(?:[?,\s]+(?:e|ou)\s+(?:de\s+)?(?P<other>{_TRADE_STORAGE}))?"
+    rf"[?!.;,\s]+tenho\s+{_OFFERED_PHONE_WITH_STORAGE}"
+    rf"(?:\s+e\s+{_OFFERED_PHONE_WITH_STORAGE})?"
+    r"\s+(?:pra|para|na)\s+troca\b",
+)
 _TARGET_FIRST_AVAILABLE_TRADE_IN_RE = re.compile(
     rf"\b(?:iphone\s*)?(?P<target_model>{_TRADE_UP_MODEL})\b"
     r"(?P<target_details>.{0,60}?)\b(?:esta|ta|continua|segue)\s+disponivel\b"
@@ -747,6 +759,15 @@ def trade_in_catalog_target(
         if match is valued_trade:
             details = _BARE_TRADE_TARGET_STORAGE_RE.sub(r"\g<capacity> GB", details)
         return " ".join(part for part in (f"iPhone {model}", details) if part)
+
+    stock = _STOCK_BEFORE_TRADE_RE.search(normalized)
+    if (
+        stock
+        and not _NON_APPLE_RE.search(normalized)
+        and not _EXPLICIT_COMPONENT_REPAIR_REQUEST_RE.search(normalized)
+    ):
+        target = f"iPhone {stock['model']} {stock['size']}"
+        return f"{target} ou {stock['other']}" if stock["other"] else target
 
     match = _TARGET_FIRST_AVAILABLE_TRADE_IN_RE.search(normalized)
     if not match or _NON_APPLE_RE.search(normalized):
