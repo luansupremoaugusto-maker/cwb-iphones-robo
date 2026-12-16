@@ -230,10 +230,10 @@ _EXPLICIT_PART_ONLY_OFFER_RE = re.compile(
     re.IGNORECASE,
 )
 _PRICE_BUYBACK_RE = re.compile(
-    r"\b(?:quanto|qual\s+(?:o\s+)?valor)\s+(?:voce|voces|vcs|a\s+loja)\s+"
+    r"\b(?:quantos?|qual\s+(?:o\s+)?valor)\s+(?:voce|voces|vcs|a\s+loja)\s+"
     r"(?:estao\s+)?(?:pagando|paga|pagam|pagaria|pagariam)\s+"
     r"(?:em|no|na|num|numa|pelo|pela|por)\b"
-    r"|\bquanto\s+(?:dari\w*|paga|pagam|pagari\w*|pegari\w*)\s+"
+    r"|\bquantos?\s+(?:dari\w*|paga|pagam|pagari\w*|pegari\w*)\s+"
     r"(?:em|no|na|num|numa|pelo|pela|por)\b"
     r"|\b(?:preco|valor)\s+(?:que\s+)?(?:voces|vcs|a\s+loja)\s+"
     r"(?:estao\s+)?(?:pagando|paga|pagam|pagaria|pagariam)\s+"
@@ -540,6 +540,16 @@ _EXPLICIT_OWNED_IPHONE_TRADE_TARGET_RE = re.compile(
     rf"(?:(?:um|uma|o|a)\s+)?(?:iphone\s*)?(?P<target_model>{_TRADE_UP_MODEL})\b",
     re.IGNORECASE,
 )
+_OWNED_IPHONE_DIFFERENCE_TARGET_RE = re.compile(
+    r"\b(?:tenho|possuo|estou\s+com|t[oô]\s+com)\s+(?:(?:um|o|meu)\s+)?iphone\s*"
+    r"(?:(?:branc[oa]|pret[oa]|azul|rosa|verde|prata|rox[oa]|vermelh[oa])\s+)?"
+    rf"{_TRADE_UP_MODEL}\b(?!\s*%)"
+    r"[^?]{0,180}?\bquanto\s+(?:eu\s+)?(?:(?:teria|tenho)\s+que\s+)?"
+    r"dar\s+de\s+volta\s+(?:pro|pra|para|pelo)\s+"
+    rf"(?:(?:um|o)\s+)?(?:iphone\s*)?(?P<target_model>{_TRADE_UP_MODEL})\b"
+    r"(?!\s*%)",
+    re.IGNORECASE,
+)
 _OWNED_IPHONE_UPGRADE_TARGET_RE = re.compile(
     r"\b(?:tenho|possuo|estou\s+com|t[oô]\s+com)\s+"
     rf"(?:(?:um|o)\s+)?(?:iphone\s*)?{_TRADE_UP_MODEL}\b"
@@ -731,6 +741,8 @@ def trade_in_catalog_target(
     raw_text = text or ""
     valued_trade = _VALUED_IPHONE_TRADE_TARGET_RE.search(raw_text)
     match = _EXPLICIT_OWNED_IPHONE_TRADE_TARGET_RE.search(raw_text) or valued_trade
+    if not match and not _NON_APPLE_RE.search(normalized):
+        match = _OWNED_IPHONE_DIFFERENCE_TARGET_RE.search(raw_text)
     upgrade = _OWNED_IPHONE_UPGRADE_TARGET_RE.search(raw_text) if not match else None
     if upgrade and not _NON_APPLE_RE.search(normalized):
         previous_user = _normalize(next(
