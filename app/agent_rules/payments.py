@@ -401,6 +401,10 @@ def _is_installment_rate_question(text: str) -> bool:
     normalized = _normalize(text)
     if not normalized or _is_payment_link_request(text):
         return False
+    if _asks_product_installment_limit(normalized) and re.search(
+        r"\bcom (?:os )?juros(?: ja)?[?!.\s]*$", normalized
+    ):
+        return False
     if any(
         marker in normalized
         for marker in ("taxa de entrega", "taxa do frete", "frete", "motoboy", "sedex", "entrega")
@@ -472,6 +476,13 @@ def _has_recent_card_installment_simulation(
             return False
     return False
 
+def _asks_product_installment_limit(normalized: str) -> bool:
+    return bool(
+        re.search(r"\bparcela(?:m)? ate quantas\b", normalized)
+        and _has_product_reference(normalized)
+    )
+
+
 def _is_full_installment_request(text: str) -> bool:
     normalized = _normalize(text)
     if not normalized:
@@ -496,7 +507,7 @@ def _is_full_installment_request(text: str) -> bool:
         "simular o parcelamento",
         "simular parcelamento",
     )
-    return any(phrase in normalized for phrase in phrases)
+    return _asks_product_installment_limit(normalized) or any(phrase in normalized for phrase in phrases)
 
 def _is_generic_installment_count_question(text: str) -> bool:
     normalized = _normalize(text)
