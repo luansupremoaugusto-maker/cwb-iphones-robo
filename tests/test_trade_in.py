@@ -6288,3 +6288,32 @@ async def test_stock_before_trade_offer(tmp_path, available):
 def test_stock_before_trade_requires_device_exchange(suffix):
     text = f"Tem 15 Pro 256gb? Tenho um 13 Pro 128gb {suffix}"
     assert trade_in_catalog_target(text) is None
+
+
+@pytest.mark.asyncio
+async def test_owned_phone_difference_with_accessories(tmp_path):
+    settings = Settings(openai_api_key=None, faq_path=str(tmp_path / "faq.yaml"))
+    service = AgentService(
+        InventoryCache(object(), settings, cache_path=tmp_path / "inventory.json"),
+        FAQStore(settings.faq_file),
+        settings,
+        offline=True,
+    )
+    text = (
+        "Bom dia! To com um iPhone branco 16, 92% de bateria, acompanha caixa "
+        "e carregador original. Quanto eu teria que dar de volta pro 17 pro?"
+    )
+    decision = await service.respond(text, history=[])
+    assert TRADE_IN_FORM in decision.reply
+    assert "capinha" not in decision.reply
+    assert not decision.handoff
+    assert not decision.product_references
+    assert not decision.image_urls
+    assert trade_in_catalog_target(text).rstrip("?").strip() == "iPhone 17 pro"
+
+    accessories = await service.respond(
+        "Na compra de um iPhone, acompanha alguma coisa? Como capa, película e carregador?",
+        history=[],
+    )
+    assert "cabo" in accessories.reply.lower()
+    assert TRADE_IN_FORM not in accessories.reply
