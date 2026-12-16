@@ -6243,3 +6243,48 @@ async def test_owned_iphone_credit_toward_installments_sends_evaluation_form(tmp
 
     assert clarification.reply == TRADE_IN_FORM
     assert clarification.handoff is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("available", [(256,), (512,), (256, 512), ()])
+async def test_stock_before_trade_offer(tmp_path, available):
+    settings = Settings(openai_api_key=None, faq_path=str(tmp_path / "faq.yaml"))
+    cache = StoreCatalogCache(object(), settings, cache_path=tmp_path / "inventory.json")
+    cache.items = [
+        InventoryItem(
+            external_id=f"{model}-{capacity}",
+            name=f"iPhone {model}",
+            category="Celular",
+            capacity=f"{capacity} GB",
+            condition="SEMINOVO",
+            availability="Disponível para venda",
+            quantity=1,
+            price_brl=3990,
+            source="mercado_phone",
+            search_text=f"iphone {model.lower()} {capacity} gb seminovo",
+        )
+        for model, capacity in [
+            ("13 Pro", 128), ("14", 256), ("15 Pro", 128),
+            *(("15 Pro", size) for size in available),
+        ]
+    ]
+    cache.last_refresh = time.time()
+    service = AgentService(cache, FAQStore(settings.faq_file), settings, offline=True)
+    text = (
+        "Vocês tem 15 PRO 256gb? e 512gb? Tenho um 13 PRO 128gb e um 14 256gb "
+        "pra troca, pra mim e pra minha esposa"
+    )
+    decision = await service.respond(text)
+    assert "iPhone 15 Pro" in decision.reply
+    for size in available:
+        assert f"{size} GB" in decision.reply
+    assert decision.reply.count(TRADE_IN_FORM) == 1
+    assert not decision.handoff
+    assert set(decision.product_references) == {f"15 Pro-{size}" for size in available}
+    assert "Lista completa" not in decision.reply
+
+
+@pytest.mark.parametrize("suffix", ["para vender", "sem troca", "pra troca de bateria"])
+def test_stock_before_trade_requires_device_exchange(suffix):
+    text = f"Tem 15 Pro 256gb? Tenho um 13 Pro 128gb {suffix}"
+    assert trade_in_catalog_target(text) is None
