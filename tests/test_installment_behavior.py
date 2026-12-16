@@ -3028,3 +3028,35 @@ async def test_installment_price_question_after_product_photos(tmp_path):
     ])
     assert "Preço à vista: R$ 1.800,00" in offered.reply
     assert "R$ 1.700,00" not in offered.reply
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("suffix", ["\nCom juros já", ""])
+async def test_installment_count_after_unavailable_model_list(tmp_path, suffix):
+    cache, settings = build_cache(tmp_path)
+    cache.sealed_cache.items = []
+    cache.items = [
+        InventoryItem(
+            external_id=name, name=name, category="Celular", capacity="256 GB",
+            color=color, condition="seminovo", availability="Disponível", quantity=1,
+            price_brl=price, battery_health=89, source="mercado_phone",
+            search_text=f"{name} {color} 256 gb seminovo",
+        )
+        for name, color, price in [
+            ("IPHONE 16 PLUS", "Ultramarino", 4060),
+            ("IPHONE 16 PRO MAX", "Titânio Deserto", 4900),
+        ]
+    ]
+    agent = AgentService(cache, FAQStore(settings.faq_file), settings, offline=True)
+    request = "Vocês tem o 17 pro max?"
+    offer = await agent.respond(request, history=[])
+    assert "IPHONE 16 PRO MAX" in offer.reply
+    decision = await agent.respond(
+        "Esse 16 pro max parcela até quantas?" + suffix,
+        history=[{"role": "user", "content": request}, {"role": "assistant", "content": offer.reply}],
+    )
+    assert not decision.handoff and not decision.image_urls
+    assert "16 PRO MAX" in decision.reply.upper()
+    assert "4.900,00" in decision.reply and "4.060,00" not in decision.reply
+    assert [s.split("x de")[0] for s in decision.reply.splitlines() if "x de R$" in s] == [
+        str(i) for i in range(1, 19)
+    ]
