@@ -418,6 +418,12 @@ def _requested_iphone_model_keys(value: Any) -> tuple[tuple[int | str, str], ...
         line_aware_normalized,
     )
 
+    # Autocorrect can turn the conjunction into "é" between two models.
+    line_aware_normalized = re.sub(
+        r"\b(1[0-9])\s+__copula__\s+(?=(?:iphone\s*)?1[0-9]\s+disponive(?:l|is)\b)",
+        r"\1 e ",
+        line_aware_normalized,
+    )
     shared_suffix = _SHARED_MODEL_SUFFIX_PATTERN.search(line_aware_normalized)
     if shared_suffix:
         number = int(shared_suffix.group("number"))

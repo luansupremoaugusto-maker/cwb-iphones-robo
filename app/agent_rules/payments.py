@@ -520,7 +520,7 @@ def _is_specific_installment_request(text: str) -> bool:
     normalized = _normalize(text)
     return _requested_installments(text) is not None and bool(
         re.search(
-            r"\b(?:quanto|valor|parcela|parcelado|parcelamento|fica|simul\w*|"
+            r"\b(?:quanto|valor(?:es)?|parcela|parcelado|parcelamento|fica|simul\w*|"
             r"(?:faz(?:em)?|da)\s+em\s+\d{1,2}\s*(?:x|vezes))\b",
             normalized,
         )

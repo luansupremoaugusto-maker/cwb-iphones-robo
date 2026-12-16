@@ -1304,3 +1304,43 @@ async def test_pro_max_payment_after_two_model_quote(tmp_path, both_available):
     for count in range(1, 19):
         assert decision.reply.count(f"\n{count}x de R$") == (2 if both_available else 1)
     assert "18x de R$ 646,31" in decision.reply
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("greeting", ["", "Boa tarde\n"])
+async def test_two_available_models_then_credit_for_selected_phone(tmp_path, greeting):
+    agent = build_agent(tmp_path)
+    agent.cache.items = [
+        _seminovo_item("12a", "iPhone 12", "64 GB", 1300),
+        _seminovo_item("12b", "iPhone 12", "256 GB", 1430),
+        _seminovo_item("13", "iPhone 13", "128 GB", 1940),
+        _seminovo_item("15", "iPhone 15", "128 GB", 2800),
+    ]
+    history = []
+
+    async def ask(message):
+        decision = await agent.respond(message, history=history)
+        assert not decision.handoff
+        history.extend([
+            {"role": "user", "content": message},
+            {"role": "assistant", "content": decision.reply},
+        ])
+        return decision
+
+    both = await ask(greeting + "iPhone 12 é 13 disponível?")
+    assert set(both.product_references) == {"12a", "12b", "13"}
+    assert "iPhone 12" in both.reply and "iPhone 13" in both.reply
+    selected = await ask("O 13 disponível ?")
+    assert selected.product_references == ["13"]
+    quote = await ask("Quais valores em 15x no crédito ?")
+    assert "iPhone 13 128 GB" in quote.reply
+    assert "iPhone 12" not in quote.reply and "iPhone 15" not in quote.reply
+    assert "15x de R$ 154,70" in quote.reply
+    for count in range(1, 19):
+        assert f"\n{count}x de R$" in quote.reply
+
+
+def test_copula_before_installments_does_not_add_model():
+    from app.adapters.catalog_cache import _requested_iphone_model_keys
+
+    assert _requested_iphone_model_keys("iPhone 12 é 13x?") == ((12, ""),)
