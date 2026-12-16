@@ -1172,6 +1172,30 @@ async def test_iphone_buyback_with_battery_percentage_after_battery_sends_evalua
 
 
 @pytest.mark.asyncio
+async def test_buyback_price_with_quantos_after_greeting_sends_evaluation_form(tmp_path):
+    settings = Settings(openai_api_key=None, faq_path=str(tmp_path / "faq.yaml"))
+    service = AgentService(
+        InventoryCache(object(), settings, cache_path=tmp_path / "inventory.json"),
+        FAQStore(settings.faq_file),
+        settings,
+        offline=True,
+    )
+    history = [
+        {"role": "user", "content": "Os\nOlá bom dia"},
+        {"role": "assistant", "content": "Olá, bom dia! 😊 Como podemos ajudar?"},
+    ]
+    text = "Gostaria de verificar quantos vcs pagam no iPhone 16 rose, bateria 90% nunca trocado nada"
+
+    decision = await service.respond(text, history=history)
+
+    assert is_trade_in_request(text) is True
+    assert decision.reply == TRADE_IN_FORM
+    assert decision.handoff is False
+    assert decision.product_references == []
+    assert decision.image_urls == []
+
+
+@pytest.mark.asyncio
 async def test_buyback_price_with_battery_percent_da_bateria_sends_evaluation_form(tmp_path):
     settings = Settings(openai_api_key=None, faq_path=str(tmp_path / "faq.yaml"))
     service = AgentService(
