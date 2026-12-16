@@ -1318,6 +1318,10 @@ async def _try_product_availability(
         )
     if allow_buyer_interest_with_image and visual_search_query is None:
         return None
+    if visual_search_query and len(re.findall(r"\d+\s*%", visual_catalog_context)) == 1:
+        visual_health = _requested_battery_health(visual_catalog_context)
+        if visual_health is not None and _requested_battery_health(text) is None:
+            visual_search_query += f" bateria {visual_health:g}%"
     catalog_search_query = visual_search_query or query
     if (
         not visual_search_query

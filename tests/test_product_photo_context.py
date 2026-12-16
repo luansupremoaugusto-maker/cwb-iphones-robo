@@ -2556,3 +2556,81 @@ async def test_photos_and_details_then_catalog_screenshot_and_trade_in(tmp_path,
 
     assert not is_trade_in_request("Pega 13x como parte de pagamento?")
     assert not is_trade_in_request("Pega R$ 1300 como parte de pagamento?")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("last_has_photo", [True, False])
+async def test_yes_to_screenshot_photo_offer_resolves_the_last_selected_unit(
+    tmp_path,
+    monkeypatch,
+    last_has_photo,
+):
+    async def no_product_files(*_args, **_kwargs):
+        return {"data": []}
+
+    monkeypatch.setattr(
+        "app.adapters.catalog_cache.list_product_files", no_product_files
+    )
+    settings = Settings(google_sheets_enabled=False, mercado_cache_ttl_seconds=60)
+    cache = StoreCatalogCache(
+        EmptyMercadoClient(),
+        settings,
+        cache_path=tmp_path / "iphone-15-last-selected-photos.json",
+    )
+    photo_urls = {
+        "iphone-15-86": "https://photos.example/iphone-15-86.jpg",
+        "iphone-15-97-2950": "https://photos.example/iphone-15-97-2950.jpg",
+    }
+    cache.items = [
+        InventoryItem(
+            external_id=external_id,
+            name="iPhone 15",
+            category="Celular",
+            capacity="256 GB",
+            color="Preto",
+            condition="SEMINOVO",
+            availability="Disponível para venda",
+            quantity=1,
+            price_brl=price,
+            battery_health=battery,
+            source="mercado_phone",
+            search_text="iPhone 15 Preto 256 GB celular seminovo",
+            photo_urls=(
+                [photo_urls[external_id]]
+                if last_has_photo or external_id != "iphone-15-97-2950"
+                else []
+            ),
+        )
+        for external_id, price, battery in (
+            ("iphone-15-86", 2700, 86),
+            ("iphone-15-97-2950", 2950, 97),
+        )
+    ]
+    cache.last_refresh = time.time()
+    agent = AgentService(cache, FAQStore(settings.faq_file), settings, offline=True)
+    history = [
+        {"role": "user", "content": "Olá, tudo bem? gostaria de saber informações sobre esse celular aqui"},
+        {"role": "user", "content": "Descrição visual da imagem recebida: iPhone 15 256 GB Preto com duas ofertas"},
+        {"role": "assistant", "content": (
+            "Encontrei duas opções seminovas de iPhone 15, 256 GB, preto, disponíveis:\n"
+            "• Bateria 97% — R$ 2.950\n• Bateria 86% — R$ 2.700\n"
+            "Qual delas você gostaria de conhecer melhor?"
+        )},
+        {"role": "user", "content": "o de 97%"},
+        {"role": "assistant", "content": (
+            "Perfeito! É o iPhone 15 seminovo, preto, 256 GB, com saúde da bateria em 97%, "
+            "por R$ 2.950. Está disponível à pronta entrega. Tenho fotos cadastradas dessa "
+            "unidade; quer que eu envie?"
+        )},
+    ]
+    initial = await agent.respond(
+        history[0]["content"], history=[],
+        image_description="iPhone 15 256 GB Preto Bateria 97% R$ 2.950,00 18x de R$ 202,83",
+    )
+    assert initial.product_references == ["iphone-15-97-2950"], initial
+    assert "86%" not in initial.reply
+    decision = await agent.respond("sim", history=history)
+    assert decision.handoff is not last_has_photo, decision
+    assert decision.image_urls == ([photo_urls["iphone-15-97-2950"]] if last_has_photo else []), decision
+    if last_has_photo:
+        assert decision.product_references == ["iphone-15-97-2950"]
