@@ -2556,3 +2556,56 @@ async def test_photos_and_details_then_catalog_screenshot_and_trade_in(tmp_path,
 
     assert not is_trade_in_request("Pega 13x como parte de pagamento?")
     assert not is_trade_in_request("Pega R$ 1300 como parte de pagamento?")
+
+
+@pytest.mark.asyncio
+async def test_facebook_iphone_details_photos_delivery_then_handoff(tmp_path):
+    agent = _build_agent(tmp_path)
+    photo = "https://photos.example/12-blue.jpg"
+    agent.cache.items[0] = agent.cache.items[0].model_copy(
+        update={
+            "name": "IPHONE 12",
+            "color": "AZUL",
+            "price_brl": 1430,
+            "battery_health": 84,
+            "search_text": "iphone 12 azul 256gb celular seminovo",
+            "photo_urls": [photo],
+        }
+    )
+    history = []
+
+    async def turn(text):
+        decision = await agent.respond(text, history=history)
+        history.extend([
+            {"role": "user", "content": text},
+            {"role": "assistant", "content": decision.reply},
+        ])
+        return decision
+
+    await turn("Bom dia")
+    intro = await turn("Gostaria de informações sobre um iPhone")
+    assert "Qual modelo" in intro.reply and not intro.product_references
+    link = await turn("https://www.facebook.com/share/p/abc/?mibextid=abc")
+    assert "print" in link.reply and not link.product_references
+    offer = await turn("iPhone 12 azul")
+    assert "AZUL" in offer.reply
+    result = await turn(
+        "Esse mesmo, queria mais informações e fotos sobre o aparelho e tbm sobre entrega"
+    )
+    for detail in ("IPHONE 12", "AZUL", "256GB", "1.430", "84%", "motoboy", "Sedex", "antecipado"):
+        assert detail in result.reply
+    assert result.image_urls == [photo]
+    assert result.product_references == ["9445935"]
+    assert not result.handoff
+    transfer = await turn("Poderia me passar pra um atendente então")
+    assert transfer.handoff and not transfer.image_urls
+
+
+@pytest.mark.asyncio
+async def test_delivery_only_does_not_resend_photos(tmp_path):
+    agent = _build_agent(tmp_path)
+    result = await agent.respond(
+        "Queria mais informações sobre entrega",
+        history=[{"role": "user", "content": "iPhone 15 Pro Max 256GB"}],
+    )
+    assert "motoboy" in result.reply and not result.image_urls

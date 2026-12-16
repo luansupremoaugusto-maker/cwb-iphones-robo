@@ -46,6 +46,11 @@ def _is_photo_request(text: str) -> bool:
     has_photo_abbreviation = bool(re.search(r"\bfts?\b", normalized))
     if not has_photo_word and not has_photo_abbreviation:
         return False
+    if re.search(
+        r"\b(?:quero|queria|gostaria de)\s+(?:mais\s+)?(?:informacoes|detalhes)\s+e\s+(?:fotos?|imagens?)\b",
+        normalized,
+    ):
+        return True
     if any(
         phrase in normalized
         for phrase in (

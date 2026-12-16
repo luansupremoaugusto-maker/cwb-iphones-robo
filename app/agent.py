@@ -3123,6 +3123,23 @@ class AgentService:
             )
         if not image_description:
             normalized_text = _normalize(text)
+            if re.fullmatch(
+                r"(?:gostaria de|quero|queria) (?:mais )?informacoes sobre um iphone[.!?]*",
+                normalized_text,
+            ):
+                return AgentDecision(
+                    reply="Claro! Qual modelo de iPhone você tem em mente? Se viu um anúncio, pode mandar um print.",
+                    confidence="high",
+                )
+            if re.fullmatch(
+                r"https?://(?:(?:www|m)\.)?facebook\.com/share/\S+",
+                text.strip(),
+                re.IGNORECASE,
+            ):
+                return AgentDecision(
+                    reply="Não consigo identificar o aparelho só pelo link do Facebook. Pode mandar um print do anúncio ou escrever o modelo e a cor?",
+                    confidence="high",
+                )
             from app.agent_handlers.payments import _try_card_price_comparison
 
             card_price_comparison = _try_card_price_comparison(
@@ -4008,7 +4025,8 @@ class AgentService:
             )
             catalog_details_requested = bool(
                 re.search(
-                    r"\b(?:fotos?|imagens?)\s+e\s+(?:mais\s+)?(?:informacoes|detalhes)\b",
+                    r"\b(?:(?:fotos?|imagens?)\s+e\s+(?:mais\s+)?(?:informacoes|detalhes)"
+                    r"|(?:informacoes|detalhes)\s+e\s+(?:fotos?|imagens?))\b",
                     _normalize(text),
                 )
                 and _has_product_reference(_normalize(catalog_context_query))
@@ -4145,6 +4163,15 @@ class AgentService:
                                 )
                             }
                         )
+                delivery = self._try_delivery_or_pickup(text, history)
+                if delivery is not None:
+                    photo_decision = photo_decision.model_copy(
+                        update={
+                            "reply": f"{photo_decision.reply.rstrip()}\n\n{delivery.reply}",
+                            "handoff": photo_decision.handoff or delivery.handoff,
+                            "handoff_reason": photo_decision.handoff_reason or delivery.handoff_reason,
+                        }
+                    )
                 return protect_customer_decision(
                     self._sanitize_image_urls(photo_decision)
                 )
