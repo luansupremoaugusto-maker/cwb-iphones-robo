@@ -687,10 +687,32 @@ def _parse_entry_amount(raw_value: str) -> float | None:
         return numeric_multiplier
     return numeric_multiplier * 1000 + hundreds
 
+_ENTRY_NUMBER = r"(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{1,2})?"
+
+
+def _is_entry_amount_reply(text: str, history: list[dict[str, str]] | None) -> bool:
+    if not history or history[-1].get("role") != "assistant":
+        return False
+    if not re.fullmatch(
+        rf"(?:r\$\s*)?(?:{_ENTRY_NUMBER}(?:\s*reais)?|{_ENTRY_SPOKEN_THOUSANDS})[.!]?",
+        _normalize(text).strip(),
+    ):
+        return False
+    prompt = _normalize(history[-1].get("content", ""))
+    return bool(
+        re.search(
+            r"\b(?:quanto|qual (?:(?:seria|sera|e) )?(?:o )?valor|que valor)\s+(?:voce\s+)?"
+            r"(?:(?:pretende|quer|gostaria de|pode|vai|consegue|seria|sera|e)\s+)?"
+            r"(?:(?:dar|pagar|colocar|deixar|oferecer)\s+)?"
+            r"(?:de|da|como|a|na)\s+entrada(?: a vista| no pix| em dinheiro)?[?!.:\s]*$",
+            prompt,
+        )
+    )
+
+
 def _extract_entry_amount(text: str) -> float | None:
     normalized = _normalize(text)
-    numeric_amount = r"(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{1,2})?"
-    amount = rf"(?:{_ENTRY_SPOKEN_THOUSANDS}|{numeric_amount})"
+    amount = rf"(?:{_ENTRY_SPOKEN_THOUSANDS}|{_ENTRY_NUMBER})"
     cash_marker = r"[aà]\s*vista\b"
     has_entry_marker = "entrada" in normalized or "sinal" in normalized
     if has_entry_marker:
