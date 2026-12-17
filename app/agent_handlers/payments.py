@@ -78,6 +78,7 @@ from app.agent import (
     simulate_installment_table_with_entry,
 )
 from app.agent_rules.payments import (
+    _is_entry_amount_reply,
     _installment_condition_override,
     _parse_brl_amount,
     _quoted_iphone_installment_request,
@@ -1418,6 +1419,8 @@ async def _try_entry_installment(
         return half_pix
 
     request_text = text
+    if _is_entry_amount_reply(text, history):
+        request_text = f"Entrada de {text.strip()} e parcelar o restante"
     # Resume an entry request left pending by the rate-only reply.
     if (
         re.fullmatch(r"(?:blz|beleza|ok|sim|pode sim|pode)[.!\s]*", _normalize(text))

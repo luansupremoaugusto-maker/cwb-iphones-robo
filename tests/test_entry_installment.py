@@ -7,7 +7,7 @@ import pytest
 from app.adapters.catalog_cache import StoreCatalogCache
 from app.agent import AgentService
 from app.agent_rules.catalog_formatting import _format_available_products
-from app.agent_rules.payments import _extract_entry_amount
+from app.agent_rules.payments import _extract_entry_amount, _is_entry_amount_reply
 from app.faq import FAQStore
 from app.installments import (
     format_brl,
@@ -67,8 +67,25 @@ def test_avista_requires_entry_context():
     assert _extract_entry_amount("pagando 1100 avista e parcelando 1020 em 4x") == 1100
 
 
+def test_entry_reply_requires_the_last_assistant_question():
+    prompt = {"role": "assistant", "content": "Qual o valor da entrada?"}
+    assert _is_entry_amount_reply("500", [prompt])
+    assert not _is_entry_amount_reply("500", [{"role": "user", "content": prompt["content"]}])
+    for question in ("Qual seu orçamento?", "Quantos GB?", "Em quantas parcelas?"):
+        assert not _is_entry_amount_reply("128", [prompt, {"role": "assistant", "content": question}])
+    for message in ("12x", "128 GB", "iPhone 14", "1100 ou 1200"):
+        assert not _is_entry_amount_reply(message, [prompt])
+
+
 @pytest.mark.asyncio
-async def test_avista_entry_before_card_balance(tmp_path):
+@pytest.mark.parametrize("message", [
+    "1100 avista e parcelar o resto no cartão até umas 3 ou 4 x",
+    "1100",
+    "1.100",
+    "R$ 1.100,00",
+    "1100 reais",
+])
+async def test_avista_entry_before_card_balance(tmp_path, message):
     item = InventoryItem(
         external_id="mercado:14-plus",
         name="iPhone 14 Plus",
@@ -89,7 +106,7 @@ async def test_avista_entry_before_card_balance(tmp_path):
     cache.last_refresh = time.time()
     agent = AgentService(cache, FAQStore(settings.faq_file), settings, offline=True)
     decision = await agent.respond(
-        "1100 avista e parcelar o resto no cartão até umas 3 ou 4 x",
+        message,
         history=[
             {
                 "role": "user",
