@@ -1042,6 +1042,26 @@ async def _try_product_availability(
     report_unavailable_models: bool = False,
     offer_other_models: bool = True,
 ) -> AgentDecision | None:
+    # Make shorthand alternatives explicit before resolving older catalog filters.
+    if not image_description:
+        short = _normalize(text).strip(" ?!.,")
+        pair = re.fullmatch(
+            r"(?:tem|teria|possui) (?:o )?(1[1-9]) normal (?:ou|e) (?:o )?pro max",
+            short,
+        )
+        plural = re.fullmatch(r"como (?:ta|estao|tao|esta) os (1[2-5])", short)
+        if pair:
+            text = f"Tem iPhone {pair[1]} ou iPhone {pair[1]} Pro Max?"
+            report_unavailable_models = True
+            offer_other_models = False
+        elif plural and _has_recent_catalog_product_context(history) and _catalog_families(
+            _product_context_query(text, history)
+        ) == ("iphone",):
+            model = f"iPhone {plural[1]}"
+            variant = "Mini" if plural[1] in {"12", "13"} else "Plus"
+            text = f"Tem {model}, {model} {variant}, {model} Pro ou {model} Pro Max?"
+            offer_other_models = False
+
     # 265 GB is a common transposition of 256 GB in iPhone requests.
     # Restrict correction to explicit storage units and identifiable models.
     storage_typo = re.compile(r"\b265\s*gb\b", re.IGNORECASE)
