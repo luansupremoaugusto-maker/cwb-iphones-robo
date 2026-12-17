@@ -7,6 +7,7 @@ import pytest
 from app.adapters.catalog_cache import StoreCatalogCache
 from app.agent import AgentService
 from app.agent_rules.catalog_formatting import _format_available_products
+from app.agent_rules.payments import _extract_entry_amount
 from app.faq import FAQStore
 from app.installments import (
     format_brl,
@@ -58,6 +59,60 @@ class FakeMercadoClient:
 
     async def fetch_all_inventory(self):
         return self.items
+
+
+def test_avista_requires_entry_context():
+    assert _extract_entry_amount("2120 avista ou parcelado em 4x?") is None
+    assert _extract_entry_amount("entrada avista de 1100") == 1100
+    assert _extract_entry_amount("pagando 1100 avista e parcelando 1020 em 4x") == 1100
+
+
+@pytest.mark.asyncio
+async def test_avista_entry_before_card_balance(tmp_path):
+    item = InventoryItem(
+        external_id="mercado:14-plus",
+        name="iPhone 14 Plus",
+        capacity="128 GB",
+        color="Roxo",
+        price_brl=2120,
+        condition="seminovo",
+        availability="Disponível para venda",
+        quantity=1,
+        source="mercado_phone",
+        category="Celular",
+        search_text="iphone 14 plus 128 gb roxo seminovo",
+    )
+    settings = Settings(mercado_cache_ttl_seconds=60)
+    cache = StoreCatalogCache(
+        FakeMercadoClient([item]), settings, cache_path=tmp_path / "inventory.json"
+    )
+    cache.last_refresh = time.time()
+    agent = AgentService(cache, FAQStore(settings.faq_file), settings, offline=True)
+    decision = await agent.respond(
+        "1100 avista e parcelar o resto no cartão até umas 3 ou 4 x",
+        history=[
+            {
+                "role": "user",
+                "content": "Oie Consegue falazer o mesmo preço se pagar um pouco avista e parcelar o resto",
+            },
+            {
+                "role": "assistant",
+                "content": (
+                    "O iPhone 14 Plus 128 GB roxo seminovo está disponível por R$ 2.120 à vista. "
+                    "Dá para pagar uma parte à vista e parcelar o restante, mas o saldo no cartão "
+                    "tem a taxa da máquina, então o total pode mudar. Quanto pretende dar de entrada?"
+                ),
+            },
+        ],
+    )
+    assert not decision.handoff
+    assert not decision.product_references and not decision.image_urls
+    assert "14 PLUS" in decision.reply.upper()
+    assert "Entrada à vista: R$ 1.100,00" in decision.reply
+    assert "Saldo restante para parcelar: R$ 1.020,00" in decision.reply
+    assert "3x de R$ 364,65" in decision.reply
+    assert "4x de R$ 275,85" in decision.reply
+    assert all(f"\n{i}x de R$" in decision.reply for i in range(1, 19))
 
 
 class FakeSealedCache:
