@@ -9,8 +9,6 @@ from app.adapters.catalog_cache import (
 from app.agent import (
     AgentDecision,
     Any,
-    _ENTRY_AMOUNT_WORD_MULTIPLIERS,
-    _ENTRY_AMOUNT_WORD_MULTIPLIER_PATTERN,
     _MODEL_PATTERN,
     _SHORT_IPHONE_MODEL_SELECTION_RE,
     _catalog_families,
@@ -658,34 +656,55 @@ _ENTRY_HUNDREDS = {
         start=1,
     )
 }
-_ENTRY_SPOKEN_THOUSANDS = (
-    rf"(?:(?P<multiplier>{_ENTRY_AMOUNT_WORD_MULTIPLIER_PATTERN})\s*)?"
-    rf"mil(?:\s+e\s+(?P<hundreds>{'|'.join(_ENTRY_HUNDREDS)}))?(?:\s+reais?)?\b"
+_ENTRY_UNITS = {
+    word: value for value, word in enumerate("um dois tres quatro cinco seis sete oito nove".split(), 1)
+}
+_ENTRY_UNITS.update(uma=1, duas=2)
+_ENTRY_TEENS = {
+    word: value for value, word in enumerate(
+        "dez onze doze treze quatorze quinze dezesseis dezessete dezoito dezenove".split(), 10
+    )
+}
+_ENTRY_TEENS["catorze"] = 14
+_ENTRY_TENS = {
+    word: value * 10 for value, word in enumerate(
+        "vinte trinta quarenta cinquenta sessenta setenta oitenta noventa".split(), 2
+    )
+}
+_ENTRY_WORDS = {**_ENTRY_UNITS, **_ENTRY_TEENS, **_ENTRY_TENS, **_ENTRY_HUNDREDS, "cento": 100}
+_UNIT = rf"(?:{'|'.join(_ENTRY_UNITS)})"
+_UNDER_100 = rf"(?:(?:{'|'.join(_ENTRY_TENS)})(?: e {_UNIT})?|{'|'.join(_ENTRY_TEENS)}|{_UNIT})"
+_HUNDREDS = "|".join(word for word in _ENTRY_HUNDREDS if word != "cem")
+_UNDER_1000 = rf"(?:cento e {_UNDER_100}|(?:{_HUNDREDS})(?: e {_UNDER_100})?|cem|{_UNDER_100})"
+_ENTRY_SPOKEN = (
+    rf"(?:(?:(?:\d+(?:[.,]\d+)?|{_UNDER_1000}) )?mil(?: (?:e )?{_UNDER_1000})?|{_UNDER_1000})"
+    r"(?: (?:real|reais))?\b"
 )
 
 
 def _parse_entry_amount(raw_value: str) -> float | None:
-    normalized_value = _normalize(raw_value)
-    spoken_thousands = re.fullmatch(
-        _ENTRY_SPOKEN_THOUSANDS,
-        normalized_value,
-    )
-    if not spoken_thousands:
+    value = _normalize(raw_value)
+    if not re.fullmatch(_ENTRY_SPOKEN, value):
         return _parse_brl_amount(raw_value)
 
-    multiplier = spoken_thousands.group("multiplier")
-    hundreds = _ENTRY_HUNDREDS.get(spoken_thousands.group("hundreds"), 0)
-    if not multiplier:
-        return 1000.0 + hundreds
-    if multiplier in _ENTRY_AMOUNT_WORD_MULTIPLIERS:
-        return float(_ENTRY_AMOUNT_WORD_MULTIPLIERS[multiplier] * 1000 + hundreds)
-    numeric_multiplier = _parse_brl_amount(multiplier)
-    if numeric_multiplier is None:
-        return None
-    # In an entry like "2000 mil", the digits already spell out the thousands.
-    if numeric_multiplier >= 1000 and not hundreds:
-        return numeric_multiplier
-    return numeric_multiplier * 1000 + hundreds
+    def word_sum(group: str) -> int:
+        return sum(_ENTRY_WORDS[word] for word in group.split() if word != "e")
+
+    value = re.sub(r" (?:real|reais)$", "", value)
+    prefix, thousands, remainder = value.partition("mil")
+    if not thousands:
+        return float(word_sum(prefix))
+    if prefix[:1].isdigit():
+        multiplier = _parse_brl_amount(prefix)
+        if multiplier is None:
+            return None
+        # "2000 mil" already spells out the thousands.
+        if multiplier >= 1000 and not remainder:
+            return multiplier
+    else:
+        multiplier = word_sum(prefix) if prefix else 1
+    return multiplier * 1000 + word_sum(remainder)
+
 
 _ENTRY_NUMBER = r"(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{1,2})?"
 
@@ -694,7 +713,7 @@ def _is_entry_amount_reply(text: str, history: list[dict[str, str]] | None) -> b
     if not history or history[-1].get("role") != "assistant":
         return False
     if not re.fullmatch(
-        rf"(?:r\$\s*)?(?:{_ENTRY_NUMBER}(?:\s*reais)?|{_ENTRY_SPOKEN_THOUSANDS})[.!]?",
+        rf"(?:r\$\s*)?(?:{_ENTRY_NUMBER}(?:\s*reais)?|{_ENTRY_SPOKEN})[.!]?",
         _normalize(text).strip(),
     ):
         return False
@@ -712,7 +731,7 @@ def _is_entry_amount_reply(text: str, history: list[dict[str, str]] | None) -> b
 
 def _extract_entry_amount(text: str) -> float | None:
     normalized = _normalize(text)
-    amount = rf"(?:{_ENTRY_SPOKEN_THOUSANDS}|{_ENTRY_NUMBER})"
+    amount = rf"(?:{_ENTRY_SPOKEN}|{_ENTRY_NUMBER})"
     cash_marker = r"[aà]\s*vista\b"
     has_entry_marker = "entrada" in normalized or "sinal" in normalized
     if has_entry_marker:
@@ -738,8 +757,14 @@ def _extract_entry_amount(text: str) -> float | None:
     else:
         return None
     for pattern in patterns:
-        match = re.search(pattern, text or "", flags=re.IGNORECASE)
+        match = re.search(pattern, normalized)
         if match:
+            # Articles in "uma entrada" and "entrada de um iPhone" are not prices.
+            if match.group(1) in {"um", "uma"} or re.match(
+                r"\s*(?:%|(?:por\s*cento|iphones?|aparelhos?|celulares?|parcelas?|vezes|x)\b)",
+                normalized[match.end(1):],
+            ):
+                continue
             return _parse_entry_amount(match.group(1))
     return None
 

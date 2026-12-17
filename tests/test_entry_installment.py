@@ -73,19 +73,45 @@ def test_entry_reply_requires_the_last_assistant_question():
     assert not _is_entry_amount_reply("500", [{"role": "user", "content": prompt["content"]}])
     for question in ("Qual seu orçamento?", "Quantos GB?", "Em quantas parcelas?"):
         assert not _is_entry_amount_reply("128", [prompt, {"role": "assistant", "content": question}])
-    for message in ("12x", "128 GB", "iPhone 14", "1100 ou 1200"):
+    for message in ("12x", "128 GB", "iPhone 14", "1100 ou 1200", "cinco parcelas",
+                    "quinhentos ou seiscentos", "cento", "vinte e trinta"):
         assert not _is_entry_amount_reply(message, [prompt])
+    assert not _is_entry_amount_reply("quinhentos", [])
+    assert _extract_entry_amount("posso dar uma entrada e parcelar?") is None
+    assert _extract_entry_amount("entrada de um iPhone 13") is None
+    assert _extract_entry_amount("entrada de dois aparelhos e parcelar o resto") is None
+    for percent in ("cinquenta por cento", "vinte e cinco porcento", "50%", "50 por cento"):
+        assert _extract_entry_amount(f"entrada de {percent} e parcelar o restante") is None
+
+
+@pytest.mark.parametrize(("message", "expected"), [
+    ("oitocentos e vinte e três reais de entrada", 823),
+    ("entrada de dois mil trezentos e dezessete", 2317),
+    ("mil e cinco no pix e parcelar o resto", 1005),
+    ("entrada de vinte e três mil e cem", 23100),
+])
+def test_spoken_entry_in_payment_request(message, expected):
+    assert _extract_entry_amount(message) == expected
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("message", [
-    "1100 avista e parcelar o resto no cartão até umas 3 ou 4 x",
-    "1100",
-    "1.100",
-    "R$ 1.100,00",
-    "1100 reais",
+@pytest.mark.parametrize(("message", "entry"), [
+    ("1100 avista e parcelar o resto no cartão até umas 3 ou 4 x", 1100),
+    ("1100", 1100),
+    ("1.100", 1100),
+    ("R$ 1.100,00", 1100),
+    ("1100 reais", 1100),
+    ("mil e cem", 1100),
+    ("quinhentos", 500),
+    ("mil cento e cinquenta", 1150),
+    ("cento e vinte e três reais", 123),
+    ("noventa e nove", 99),
+    ("sete", 7),
+    ("um", 1),
+    ("R$ mil e noventa e três", 1093),
+    ("dezesseis", 16),
 ])
-async def test_avista_entry_before_card_balance(tmp_path, message):
+async def test_avista_entry_before_card_balance(tmp_path, message, entry):
     item = InventoryItem(
         external_id="mercado:14-plus",
         name="iPhone 14 Plus",
@@ -125,10 +151,11 @@ async def test_avista_entry_before_card_balance(tmp_path, message):
     assert not decision.handoff
     assert not decision.product_references and not decision.image_urls
     assert "14 PLUS" in decision.reply.upper()
-    assert "Entrada à vista: R$ 1.100,00" in decision.reply
-    assert "Saldo restante para parcelar: R$ 1.020,00" in decision.reply
-    assert "3x de R$ 364,65" in decision.reply
-    assert "4x de R$ 275,85" in decision.reply
+    assert f"Entrada à vista: {format_brl(entry)}" in decision.reply
+    assert f"Saldo restante para parcelar: {format_brl(2120 - entry)}" in decision.reply
+    if entry == 1100:
+        assert "3x de R$ 364,65" in decision.reply
+        assert "4x de R$ 275,85" in decision.reply
     assert all(f"\n{i}x de R$" in decision.reply for i in range(1, 19))
 
 
