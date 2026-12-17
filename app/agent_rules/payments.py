@@ -710,12 +710,16 @@ _ENTRY_NUMBER = r"(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{1,2})?"
 
 
 def _is_entry_amount_reply(text: str, history: list[dict[str, str]] | None) -> bool:
-    if not history or history[-1].get("role") != "assistant":
-        return False
     if not re.fullmatch(
         rf"(?:r\$\s*)?(?:{_ENTRY_NUMBER}(?:\s*reais)?|{_ENTRY_SPOKEN})[.!]?",
         _normalize(text).strip(),
     ):
+        return False
+    return _asked_for_entry(history)
+
+
+def _asked_for_entry(history: list[dict[str, str]] | None) -> bool:
+    if not history or history[-1].get("role") != "assistant":
         return False
     prompt = _normalize(history[-1].get("content", ""))
     return bool(
@@ -727,6 +731,42 @@ def _is_entry_amount_reply(text: str, history: list[dict[str, str]] | None) -> b
             prompt,
         )
     )
+
+
+def _percentage_entry_request(
+    text: str, history: list[dict[str, str]] | None
+) -> tuple[float, str] | None:
+    normalized = _normalize(text)
+    if not re.search(r"%|\bpor\s*cento\b", normalized):
+        return None
+    pending = _asked_for_entry(history)
+    pattern = rf"(?<![\w.,])(-?\d+(?:[.,]\d+)?|zero|{_UNDER_1000})\s*(?:%|por\s*cento\b)"
+    for match in re.finditer(pattern, normalized):
+        before = normalized[:match.start()].strip()
+        after = normalized[match.end():].strip(" .!?")
+        if re.match(r"(?:(?:de|da) )?(?:desconto|bateria|juros|taxa|saude)\b", after):
+            continue
+        explicit = re.search(r"\b(?:entrada|sinal)(?: de| no valor de)?\s*:?$", before) or re.match(
+            r"(?:(?:de|como) )?(?:entrada|sinal)\b", after
+        )
+        cash = re.match(r"(?:a ?vista|(?:no |via |em )?pix|em dinheiro)\b", after)
+        if not (
+            explicit
+            or (pending and not before and (not after or re.match(r"e parcel\w*\b", after)))
+            or (cash and (pending or re.search(r"\b(?:resto|restante|saldo)\b", after)))
+        ):
+            continue
+        raw = match[1]
+        if raw == "zero":
+            percent = 0.0
+        elif raw.lstrip("-")[0].isdigit():
+            percent = float(raw.replace(",", "."))
+        else:
+            percent = _parse_entry_amount(raw)
+        if percent is not None:
+            # Avoid interpreting the percentage as battery health or a model number.
+            return percent, f"{before} {after} parcelar o restante"
+    return None
 
 
 def _extract_entry_amount(text: str) -> float | None:

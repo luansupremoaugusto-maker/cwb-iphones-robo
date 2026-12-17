@@ -82,6 +82,7 @@ from app.agent_rules.payments import (
     _installment_condition_override,
     _parse_brl_amount,
     _parse_entry_amount,
+    _percentage_entry_request,
     _quoted_iphone_installment_request,
     _quoted_iphone_options,
     _recent_priced_catalog_options,
@@ -1407,6 +1408,54 @@ async def _try_half_pix_installment(
     return AgentDecision(
         reply=f"{explanation} {_HALF_PIX_MODEL_PROMPT}",
         confidence="high",
+    )
+
+
+_PERCENT_MODEL_PROMPT = "Para calcular a entrada e parcelar o saldo, qual é o modelo e a capacidade do aparelho?"
+
+
+async def _try_percentage_entry(
+    self, text: str, history: list[dict[str, str]] | None, quoted_offer: dict[str, str] | None
+) -> AgentDecision | None:
+    request = _percentage_entry_request(text, history)
+    if (
+        not request and history and len(history) >= 2
+        and history[-1].get("role") == "assistant"
+        and history[-1].get("content") == _PERCENT_MODEL_PROMPT
+        and history[-2].get("role") == "user"
+        and _has_installment_product_context(text)
+        and _extract_entry_amount(text) is None
+    ):
+        previous = _percentage_entry_request(history[-2].get("content", ""), history[:-2])
+        if previous:
+            request = previous[0], text
+    if (
+        not request or _is_half_pix_installment_request(text)
+        or _is_payment_link_request(text) or _is_boleto_payment_request(text)
+    ):
+        return None
+    percent, product_text = request
+    if not 0 < percent < 100:
+        return AgentDecision(
+            reply="Para parcelar o saldo, use mais de 0% e menos de 100%. Quanto pretende dar de entrada?",
+            confidence="high",
+        )
+    query = _installment_context_query(product_text, [quoted_offer] if quoted_offer else history)
+    simulate = getattr(self.cache, "simulate_all_installments_with_percentage_entry", None)
+    if callable(simulate) and _has_installment_product_context(query):
+        result = await simulate(query, percent)
+        if result.get("encontrado"):
+            label = f"{percent:g}".replace(".", ",")
+            return AgentDecision(
+                reply=f"Simulação com {label}% de entrada\n\n{format_installment_table(result)}",
+                confidence="high",
+            )
+        ambiguous = _format_ambiguous_installment_decision(result)
+        if ambiguous is not None:
+            return ambiguous
+    return AgentDecision(
+        reply=_PERCENT_MODEL_PROMPT,
+        confidence="medium",
     )
 
 
