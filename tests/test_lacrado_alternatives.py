@@ -1344,3 +1344,36 @@ def test_copula_before_installments_does_not_add_model():
     from app.adapters.catalog_cache import _requested_iphone_model_keys
 
     assert _requested_iphone_model_keys("iPhone 12 é 13x?") == ((12, ""),)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("base_available", [True, False])
+async def test_normal_or_pro_max_then_next_generation(tmp_path, base_available):
+    agent = build_agent(tmp_path)
+    agent.cache.items = [
+        _seminovo_item(str(i), "iPhone " + model, "128 GB", 1900 + i * 100)
+        for i, model in enumerate(["13", "13 Pro", "13 Pro Max", "14", "14 Plus", "14 Pro", "14 Pro Max"])
+        if base_available or model != "13"
+    ]
+    history = [
+        {"role": "user", "content": "Oi tudo bem"},
+        {"role": "assistant", "content": "Cwb.iphones agradece seu contato. Como podemos ajudar?"},
+    ]
+    for message, expected in [
+        ("Tem 13 normal ou pro max?", {"0", "2"} if base_available else {"2"}),
+        ("Como ta os 14", {"3", "4", "5", "6"}),
+    ]:
+        decision = await agent.respond(message, history=history)
+        if "13" in message:
+            assert "iPhone 13 Pro Max" in decision.reply
+            assert ("R$ 1.900,00" in decision.reply) == base_available
+            assert ("iPhone 13 (modelo base)" in decision.reply) != base_available
+        else:
+            assert "R$ 2.200,00" in decision.reply
+            assert "iPhone 13" not in decision.reply
+        assert not decision.handoff
+        assert set(decision.product_references) == expected
+        history.extend([
+            {"role": "user", "content": message},
+            {"role": "assistant", "content": decision.reply},
+        ])
