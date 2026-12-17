@@ -1050,7 +1050,17 @@ async def _try_product_availability(
             short,
         )
         plural = re.fullmatch(r"como (?:ta|estao|tao|esta) os (1[2-5])", short)
-        if pair:
+        price_pair = re.fullmatch(
+            r"(?:e )?(?:(?:eu )?(?:queria|quero|gostaria de) saber |quais (?:sao )?|qual (?:e )?)?"
+            r"(?:os? )?(?:precos?|valor(?:es)?) (?:do |de |dos )?(?:iphone )?(1[1-9]) normal "
+            r"(?:e|ou) (?:do |o |de )?(?:iphone )?(1[1-9])$",
+            short,
+        )
+        if price_pair:
+            text = f"Qual o preço do iPhone {price_pair[1]} e do iPhone {price_pair[2]}?"
+            report_unavailable_models = True
+            offer_other_models = False
+        elif pair:
             text = f"Tem iPhone {pair[1]} ou iPhone {pair[1]} Pro Max?"
             report_unavailable_models = True
             offer_other_models = False
