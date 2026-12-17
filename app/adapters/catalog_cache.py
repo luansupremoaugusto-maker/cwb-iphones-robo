@@ -1466,9 +1466,7 @@ class StoreCatalogCache(InventoryCache):
             return [next(sheet_iphones) if is_iphone(entry) else entry for entry in sorted_entries]
         return sorted_entries
 
-    async def list_available_products(
-        self, *, include_photos: bool = False, preserve_sealed_iphone_order: bool = False
-    ) -> dict[str, Any]:
+    async def _refresh_catalog_sources(self) -> list[Any]:
         await self.ensure_fresh()
         sealed_items: list[Any] = []
         if self.sealed_cache is not None:
@@ -1482,6 +1480,19 @@ class StoreCatalogCache(InventoryCache):
                     pass
             sealed_items = [self._attach_photos(item) for item in getattr(self.sealed_cache, "items", [])]
 
+        return sealed_items
+
+    async def available_device_items(self) -> list[Any]:
+        """Keep row identifiers for generation quotes without a ranked search limit."""
+        sealed_items = await self._refresh_catalog_sources()
+        return [
+            item for item in self.items if _is_device_item(item) and _is_available_item(item)
+        ] + [item for item in sealed_items if _is_device_item(item)]
+
+    async def list_available_products(
+        self, *, include_photos: bool = False, preserve_sealed_iphone_order: bool = False
+    ) -> dict[str, Any]:
+        sealed_items = await self._refresh_catalog_sources()
         # Do not request every attachment for the customer-facing list.
         # The administrative catalog opts in to photo hydration because it
         # displays the number of available attachments for each device.

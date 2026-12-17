@@ -5428,7 +5428,7 @@ from .agent_rules.catalog_intents import (
     _is_accessory_inclusion_question,
     _is_original_box_question,
     _is_affirmative_first_iphone_statement,
-    _is_all_iphone_17_line_request,
+    _is_all_iphone_line_request,
     _is_available_list_request,
     _is_battery_detail_request,
     _is_broad_airpods_request,
