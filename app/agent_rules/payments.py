@@ -761,7 +761,7 @@ def _extract_entry_amount(text: str) -> float | None:
         if match:
             # Articles in "uma entrada" and "entrada de um iPhone" are not prices.
             if match.group(1) in {"um", "uma"} or re.match(
-                r"\s*(?:iphones?|aparelhos?|celulares?|parcelas?|vezes|x|%)(?!\w)",
+                r"\s*(?:%|(?:por\s*cento|iphones?|aparelhos?|celulares?|parcelas?|vezes|x)\b)",
                 normalized[match.end(1):],
             ):
                 continue

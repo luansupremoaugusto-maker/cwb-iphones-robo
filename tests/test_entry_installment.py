@@ -80,6 +80,8 @@ def test_entry_reply_requires_the_last_assistant_question():
     assert _extract_entry_amount("posso dar uma entrada e parcelar?") is None
     assert _extract_entry_amount("entrada de um iPhone 13") is None
     assert _extract_entry_amount("entrada de dois aparelhos e parcelar o resto") is None
+    for percent in ("cinquenta por cento", "vinte e cinco porcento", "50%", "50 por cento"):
+        assert _extract_entry_amount(f"entrada de {percent} e parcelar o restante") is None
 
 
 @pytest.mark.parametrize(("message", "expected"), [
