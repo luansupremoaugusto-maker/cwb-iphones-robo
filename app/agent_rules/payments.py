@@ -691,17 +691,18 @@ def _extract_entry_amount(text: str) -> float | None:
     normalized = _normalize(text)
     numeric_amount = r"(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{1,2})?"
     amount = rf"(?:{_ENTRY_SPOKEN_THOUSANDS}|{numeric_amount})"
+    cash_marker = r"[aà]\s*vista\b"
     has_entry_marker = "entrada" in normalized or "sinal" in normalized
     if has_entry_marker:
         patterns = (
-            rf"\b(?:entrada|sinal)\s*(?:(?:a|à)\s+vista\s*)?(?:de|no valor de|:)??\s*(?:r\$\s*)?({amount})",
+            rf"\b(?:entrada|sinal)\s*(?:{cash_marker}\s*)?(?:de|no valor de|:)??\s*(?:r\$\s*)?({amount})",
             rf"\b(?:r\$\s*)?({amount})\s*(?:de\s+)?(?:entrada|sinal)\b",
         )
     elif re.search(r"\b(?:restante|saldo|resto|falta)\b", normalized):
         # Some customers describe a cash down payment without calling it an
         # entry, e.g. "pagando 2mil à vista e parcelando o restante".
         patterns = (
-            rf"\b(?:r\$\s*)?({amount})\s*(?:a|à)\s+vista\b",
+            rf"\b(?:r\$\s*)?({amount})\s*{cash_marker}",
             rf"\b(?:r\$\s*)?({amount})\s+(?:em|no|via)\s+(?:dinheiro|pix)\b",
         )
     elif re.search(r"\b(?:parcel\w*|financi\w*)\b", normalized):
@@ -710,7 +711,7 @@ def _extract_entry_amount(text: str) -> float | None:
         # "restante".
         patterns = (
             rf"\b(?:dando|pagando|colocando|separando|depositando)\s+"
-            rf"(?:r\$\s*)?({amount})\s*(?:a|à)\s+vista\b",
+            rf"(?:r\$\s*)?({amount})\s*{cash_marker}",
         )
     else:
         return None
