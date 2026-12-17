@@ -1095,7 +1095,20 @@ async def _try_product_availability(
                 items = await self.cache.available_device_items()
             except Exception:
                 return AgentDecision(reply="Não consegui consultar o estoque agora.", confidence="medium")
-            matches = [item for item in items if _in_iphone_generation(item.name, generation)]
+            context = _customer_product_request_context_query(f"iPhone {generation}", history)
+            budget = _extract_latest_budget_limit(context)
+            ready_only = _is_pronta_entrega_only_request(context)
+            sealed = _has_explicit_sealed_condition(_normalize(context))
+            used = _has_seminovo_reference(_normalize(context))
+            capacities = _requested_capacity_keys(context)
+            matches = [
+                item for item in items
+                if _in_iphone_generation(item.name, generation)
+                and (not ready_only or item.source == "mercado_phone")
+                and (budget is None or (item.price_brl is not None and item.price_brl <= budget))
+                and (sealed == used or _is_sealed_item(item) == sealed)
+                and (not capacities or _capacity_key(item.capacity or item.name) in capacities)
+            ]
             if not matches:
                 return AgentDecision(reply=f"Não localizei opções de iPhone {generation} disponíveis.", confidence="high")
             selected = _sort_product_availability_items(matches)

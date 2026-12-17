@@ -1473,3 +1473,25 @@ async def test_explicit_generation_and_no_substitution(tmp_path):
     lineup = await agent.respond("Qual valor dos iPhones 15 todos eles pode passar pra mim")
     assert "iPhone 15 Plus" in lineup.reply
     assert "iPhone 14" not in lineup.reply and "iPhone 16" not in lineup.reply
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("constraint", "expected"), [
+    ("até R$ 3.000", {"base", "order"}),
+    ("para pronta entrega", {"base", "pro"}),
+    ("seminovo até R$ 3.000", {"base"}),
+    ("lacrado", {"order"}),
+])
+async def test_generation_respects_customer_constraints(tmp_path, constraint, expected):
+    agent = build_agent(tmp_path)
+    agent.cache.items = [
+        _seminovo_item("base", "iPhone 15", "128 GB", 2500),
+        _seminovo_item("pro", "iPhone 15 Pro", "128 GB", 3800),
+    ]
+    agent.cache.sealed_cache.items = [_sealed_item("order", "iPhone 15 Plus", "128 GB", 2900)]
+    history = [
+        {"role": "user", "content": f"Quero iPhone 15 {constraint}"},
+        {"role": "assistant", "content": "Qual iPhone 15 te interessa?"},
+    ]
+    decision = await agent.respond("Como estão os 15?", history=history)
+    assert set(decision.product_references) == expected, decision.reply
