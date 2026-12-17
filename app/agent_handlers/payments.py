@@ -82,11 +82,14 @@ from app.agent_rules.payments import (
     _installment_condition_override,
     _parse_brl_amount,
     _parse_entry_amount,
+    _percentage_entry_request,
+    _has_entry_alternatives,
     _quoted_iphone_installment_request,
     _quoted_iphone_options,
     _recent_priced_catalog_options,
 )
 from app.installments import simulate_installment_table
+from app.trade_in import trade_in_catalog_target, trade_in_em_andamento
 
 
 async def _try_installment_requests(
@@ -1407,6 +1410,74 @@ async def _try_half_pix_installment(
     return AgentDecision(
         reply=f"{explanation} {_HALF_PIX_MODEL_PROMPT}",
         confidence="high",
+    )
+
+
+_PERCENT_MODEL_PROMPT = "Para calcular a entrada e parcelar o saldo, qual é o modelo e a capacidade do aparelho?"
+
+
+async def _try_percentage_entry(
+    self, text: str, history: list[dict[str, str]] | None, quoted_offer: dict[str, str] | None
+) -> AgentDecision | None:
+    alternatives = _has_entry_alternatives(text, history)
+    request = _percentage_entry_request(text, history)
+    selection = None
+    if not request and history and history[-1].get("role") == "assistant":
+        offer = history[-1].get("content", "")
+        pending = re.match(r"Simulação com ([\d,]+)% de entrada\n", offer)
+        if pending and offer.endswith("Qual delas você quer simular?"):
+            battery_choice = re.sub(r"\bbateria\s+(?=\d)", "", _normalize(text))
+            selection = _catalog_battery_unit_selection_query(battery_choice, history) or (
+                _catalog_price_unit_selection_query(text, history)
+            )
+            if selection:
+                request = float(pending[1].replace(",", ".")), text
+    if (
+        not request and history and len(history) >= 2
+        and history[-1].get("role") == "assistant"
+        and history[-1].get("content") == _PERCENT_MODEL_PROMPT
+        and history[-2].get("role") == "user"
+        and _has_installment_product_context(text)
+        and _extract_entry_amount(text) is None
+    ):
+        previous = _percentage_entry_request(history[-2].get("content", ""), history[:-2])
+        if previous:
+            request = previous[0], text
+    if (
+        (not request and not alternatives) or _is_half_pix_installment_request(text)
+        or _is_payment_link_request(text) or _is_boleto_payment_request(text)
+        or trade_in_em_andamento(history) or trade_in_catalog_target(text, history)
+        or re.search(r"\b(?:troca|trocar|troco|meu iphone)\b", _normalize(text))
+    ):
+        return None
+    if alternatives:
+        return AgentDecision(reply="Qual percentual pretende dar de entrada?", confidence="high")
+    if request is None:
+        return None
+    percent, product_text = request
+    if not 0 < percent < 100:
+        return AgentDecision(
+            reply="Para parcelar o saldo, use mais de 0% e menos de 100%. Quanto pretende dar de entrada?",
+            confidence="high",
+        )
+    query = selection or _installment_context_query(product_text, [quoted_offer] if quoted_offer else history)
+    simulate = getattr(self.cache, "simulate_all_installments_with_percentage_entry", None)
+    if callable(simulate) and _has_installment_product_context(query):
+        result = await simulate(query, percent)
+        label = f"{percent:g}".replace(".", ",")
+        header = f"Simulação com {label}% de entrada\n\n"
+        if result.get("encontrado"):
+            return AgentDecision(
+                reply=header + format_installment_table(result),
+                confidence="high",
+            )
+        ambiguous = _format_ambiguous_installment_decision(result, include_condition=True)
+        if ambiguous is not None:
+            ambiguous.reply = header + ambiguous.reply
+            return ambiguous
+    return AgentDecision(
+        reply=_PERCENT_MODEL_PROMPT,
+        confidence="medium",
     )
 
 

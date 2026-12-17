@@ -3302,6 +3302,13 @@ class AgentService:
                     confidence="high",
                 )
 
+        if not image_description:
+            from app.agent_handlers.payments import _try_percentage_entry
+
+            percentage_reply = await _try_percentage_entry(self, text, history, quoted_offer)
+            if percentage_reply is not None:
+                return protect_customer_decision(percentage_reply)
+
         turn_interpretation: TurnInterpretation | None = None
         ambiguous_agent_attempted = False
         early_interpreter_attempted = False
