@@ -724,12 +724,24 @@ def _asked_for_entry(history: list[dict[str, str]] | None) -> bool:
     prompt = _normalize(history[-1].get("content", ""))
     return bool(
         re.search(
-            r"\b(?:quanto|qual (?:(?:seria|sera|e) )?(?:o )?valor|que valor)\s+(?:voce\s+)?"
+            r"\b(?:quanto|qual percentual|qual (?:(?:seria|sera|e) )?(?:o )?valor|que valor)\s+(?:voce\s+)?"
             r"(?:(?:pretende|quer|gostaria de|pode|vai|consegue|seria|sera|e)\s+)?"
             r"(?:(?:dar|pagar|colocar|deixar|oferecer)\s+)?"
             r"(?:de|da|como|a|na)\s+entrada(?: a vista| no pix| em dinheiro)?[?!.:\s]*$",
             prompt,
         )
+    )
+
+
+_PERCENT_VALUE = rf"(?<![\w.,])(-?\d+(?:[.,]\d+)?|zero|{_UNDER_1000})\s*(?:%|por\s*cento\b)"
+
+
+def _has_entry_alternatives(text: str, history: list[dict[str, str]] | None) -> bool:
+    normalized = _normalize(text)
+    return bool(
+        " ou " in normalized
+        and ("entrada" in normalized or "sinal" in normalized or _asked_for_entry(history))
+        and re.search(rf"{_PERCENT_VALUE}\s+ou\s+{_PERCENT_VALUE}", normalized)
     )
 
 
@@ -740,8 +752,7 @@ def _percentage_entry_request(
     if not re.search(r"%|\bpor\s*cento\b", normalized):
         return None
     pending = _asked_for_entry(history)
-    pattern = rf"(?<![\w.,])(-?\d+(?:[.,]\d+)?|zero|{_UNDER_1000})\s*(?:%|por\s*cento\b)"
-    for match in re.finditer(pattern, normalized):
+    for match in re.finditer(_PERCENT_VALUE, normalized):
         before = normalized[:match.start()].strip()
         after = normalized[match.end():].strip(" .!?")
         if re.match(r"(?:(?:de|da) )?(?:desconto|bateria|juros|taxa|saude)\b", after):
@@ -1111,7 +1122,9 @@ def _is_installment_model_followup(
         and _has_installment_product_context(text)
     )
 
-def _format_ambiguous_installment_decision(result: dict[str, Any]) -> AgentDecision | None:
+def _format_ambiguous_installment_decision(
+    result: dict[str, Any], *, include_condition: bool = False
+) -> AgentDecision | None:
     candidates = result.get("candidatos") or []
     lines: list[str] = []
     references: list[str] = []
@@ -1127,6 +1140,8 @@ def _format_ambiguous_installment_decision(result: dict[str, Any]) -> AgentDecis
         battery = candidate.get("saude_bateria")
         price = candidate.get("preco_brl")
         details = [name]
+        if include_condition and candidate.get("condicao"):
+            details.append(str(candidate["condicao"]))
         if color:
             details.append(str(color))
         if capacity:

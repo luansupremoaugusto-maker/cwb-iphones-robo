@@ -203,6 +203,37 @@ async def test_percentage_entry_resumes_on_model_and_rounds_once(tmp_path):
     assert "Saldo restante para parcelar: R$ 2.850,00" in decision.reply
 
 
+@pytest.mark.asyncio
+async def test_percentage_entry_unit_choice_and_competing_intents(tmp_path):
+    settings = Settings(google_sheets_enabled=False, mercado_cache_ttl_seconds=60)
+    items = [
+        InventoryItem(
+            external_id=f"mercado:{battery}", name="iPhone 14", capacity="128 GB",
+            battery_health=battery, price_brl=price, condition="seminovo",
+            availability="Disponível para venda", quantity=1, source="mercado_phone",
+            category="Celular", search_text="iphone 14 128 gb seminovo",
+        )
+        for battery, price in [(85, 2000), (95, 2200)]
+    ]
+    cache = StoreCatalogCache(FakeMercadoClient(items), settings, cache_path=tmp_path / "inventory.json")
+    cache.items = items
+    cache.last_refresh = time.time()
+    agent = AgentService(cache, FAQStore(settings.faq_file), settings, offline=True)
+    request = "iPhone 14 128 GB com 30% de entrada"
+    offer = await agent.respond(request)
+    assert "Qual delas" in offer.reply
+    choice = await agent.respond("o de bateria 95%", history=[
+        {"role": "user", "content": request}, {"role": "assistant", "content": offer.reply}
+    ])
+    assert "Saldo restante para parcelar: R$ 1.540,00" in choice.reply
+    assert "18x de" in choice.reply
+    for message in ("entrada de 20% ou 30%", "Como fica o iPhone 17 256 GB com 20% ou 30% de entrada?"):
+        reply = await agent.respond(message)
+        assert "Qual percentual" in reply.reply
+    trade = await agent.respond("Quero trocar meu iPhone 13 por um iPhone 17 256 GB com 30% de entrada")
+    assert "avalia" in trade.reply.lower()
+
+
 class FakeSealedCache:
     def __init__(self):
         self.items = [product()]

@@ -3302,7 +3302,7 @@ class AgentService:
                     confidence="high",
                 )
 
-        if not image_description and not trade_in_em_andamento(history):
+        if not image_description:
             from app.agent_handlers.payments import _try_percentage_entry
 
             percentage_reply = await _try_percentage_entry(self, text, history, quoted_offer)
