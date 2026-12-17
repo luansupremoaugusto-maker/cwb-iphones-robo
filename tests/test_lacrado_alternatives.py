@@ -1399,3 +1399,77 @@ async def test_price_normal_and_other_model_after_17e_purchase(tmp_path, availab
     assert "iPhone 17" in decision.reply, decision.reply
     assert set(decision.product_references) == ({"0", "1", "iphone-16-lacrado"} if available else {"0", "iphone-16-lacrado"})
     assert not decision.handoff
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("number", "question", "expected"), [
+    (11, "Tem 11 normal ou pro?", {"base", "pro"}),
+    (12, "Tem o 12 mini ou o normal?", {"mini", "base"}),
+    (15, "Qual o valor do 15 normal ou Plus?", {"base", "plus"}),
+    (16, "Tem 16e ou Pro Max?", {"e", "max"}),
+    (17, "17 Air, Pro e Pro Max?", {"air", "pro", "max"}),
+    (18, "Tem iPhone 18 Pro ou Pro Max?", {"pro", "max"}),
+    (20, "Tem 20 pro max ou normal?", {"max", "base"}),
+])
+async def test_shared_generation_stock(tmp_path, number, question, expected):
+    agent = build_agent(tmp_path)
+    agent.cache.sealed_cache.items = []
+    agent.cache.items = [
+        _seminovo_item(key, f"iPhone {number}{suffix}", "128 GB", 3000)
+        for key, suffix in [
+            ("base", ""), ("mini", " Mini"), ("plus", " Plus"), ("e", "e"),
+            ("air", " Air"), ("pro", " Pro"), ("max", " Pro Max"),
+        ]
+    ]
+    decision = await agent.respond(question)
+    assert not decision.handoff
+    assert set(decision.product_references) == expected, decision.reply
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("number", [8, 11, 13, 16, 17, 18, 20])
+async def test_generation_from_stock(tmp_path, number):
+    agent = build_agent(tmp_path)
+    agent.cache.items = [
+        _seminovo_item("base", f"iPhone {number}", "128 GB", 2000),
+        _seminovo_item("sold", f"iPhone {number} Pro", "256 GB", 4000).model_copy(update={"quantity": 0}),
+        _seminovo_item("other", "iPhone 15", "128 GB", 2500),
+        _seminovo_item("ipad", f"iPad {number}", "128 GB", 3000),
+        _seminovo_item("e", f"iPhone {number}e", "128 GB", 1800),
+    ]
+    agent.cache.sealed_cache.items = [_sealed_item("order", f"iPhone {number} Air", "256 GB", 5000)]
+    decision = await agent.respond(f"Como estão os {number}?")
+    assert set(decision.product_references) == {"base", "e", "order"}, decision.reply
+    assert "POR ENCOMENDA" in decision.reply
+    agent.cache.items = []
+    agent.cache.sealed_cache.items = []
+    empty = await agent.respond(f"Como estão os {number}?")
+    assert not empty.product_references
+    assert "Não localizei" in empty.reply
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("model", ["X", "XR", "XS", "SE", "6s", "Air"])
+async def test_named_generation_stock(tmp_path, model):
+    agent = build_agent(tmp_path)
+    agent.cache.items = [
+        _seminovo_item(name, f"iPhone {name}", "128 GB", 1300)
+        for name in ("X", "XR", "XS", "SE", "6s", "Air")
+    ]
+    decision = await agent.respond(f"Como estão os iPhones {model}?")
+    assert decision.product_references == [model], decision.reply
+
+
+@pytest.mark.asyncio
+async def test_explicit_generation_and_no_substitution(tmp_path):
+    agent = build_agent(tmp_path)
+    agent.cache.items = [
+        _seminovo_item("15", "iPhone 15 Plus", "128 GB", 2500),
+        _seminovo_item("14", "iPhone 14", "128 GB", 2000),
+    ]
+    decision = await agent.respond("Tem 15 normal ou Pro?")
+    assert not decision.product_references
+    assert "Plus" not in decision.reply and "14" not in decision.reply
+    lineup = await agent.respond("Qual valor dos iPhones 15 todos eles pode passar pra mim")
+    assert "iPhone 15 Plus" in lineup.reply
+    assert "iPhone 14" not in lineup.reply and "iPhone 16" not in lineup.reply

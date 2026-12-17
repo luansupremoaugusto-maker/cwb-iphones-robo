@@ -57,7 +57,7 @@ from app.agent import (
     _is_cheapest_catalog_request,
     _is_contextual_pronta_entrega_followup,
     _is_device_item,
-    _is_all_iphone_17_line_request,
+    _is_all_iphone_line_request,
     _is_generic_iphone_list_request,
     _is_image_history_entry,
     _is_installment_budget_options_request,
@@ -205,33 +205,17 @@ async def _try_available_products(self, text: str) -> AgentDecision | None:
                 ],
             }
 
-    if _is_all_iphone_17_line_request(text):
-        def is_iphone_17_line_entry(entry: dict[str, Any]) -> bool:
-            entry_text = " ".join(
-                str(entry.get(field) or "")
-                for field in ("nome", "capacidade", "cor", "condicao")
-            )
-            return any(
-                generation == 17
-                for generation, _variant in _requested_iphone_model_keys(entry_text)
-                if isinstance(generation, int)
-            )
-
-        result = {
-            **result,
-            "seminovos": [
-                entry for entry in result.get("seminovos", [])
-                if is_iphone_17_line_entry(entry)
-            ],
-            "lacrados_pronta_entrega": [
-                entry for entry in result.get("lacrados_pronta_entrega", [])
-                if is_iphone_17_line_entry(entry)
-            ],
-            "lacrados": [
-                entry for entry in result.get("lacrados", [])
-                if is_iphone_17_line_entry(entry)
-            ],
-        }
+    if _is_all_iphone_line_request(text):
+        generation = _requested_iphone_model_keys(text)[0][0]
+        groups = ("seminovos", "lacrados_pronta_entrega", "lacrados")
+        result = result.copy()
+        for group in groups:
+            result[group] = [
+                entry for entry in result.get(group, [])
+                if _in_iphone_generation(entry.get("nome", ""), generation)
+            ]
+        if not any(result[group] for group in groups):
+            return AgentDecision(reply=f"Não localizei opções de iPhone {generation} disponíveis.", confidence="high")
     requested_capacity_keys = _requested_capacity_keys(text)
     requested_capacities = set(requested_capacity_keys)
     if requested_capacities:
@@ -1032,6 +1016,40 @@ def _catalog_condition_selection_query(
     return "\n".join([*model_lines, f"Tem disponível? {text} {' '.join(capacities)}"])
 
 
+def _in_iphone_generation(name: str, generation: int | str) -> bool:
+    if isinstance(generation, str):
+        return bool(re.search(rf"\biphone\s*{re.escape(generation)}\b", _normalize(name)))
+    model = _model_key(name)
+    return (
+        _catalog_families(name) == ("iphone",)
+        and model is not None and model[0] == generation
+        and not re.search(r"\biphone\s*(?:se|xs?|xr|[3-6] s)\b", _normalize(name))
+    )
+
+
+def _shared_iphone_variants(short: str) -> str | None:
+    """Expand a shared generation without mistaking the suffix e for a conjunction."""
+    variant = r"pro max|pro|max|mini|plus|air|normal|comum|base|e"
+    separator = r"(?: *, *| */ *| (?:ou|e) )(?:(?:o|a|do|da) )?"
+    match = re.fullmatch(
+        r"(?:(?:tem|teria|possui|voces tem|quanto custa|quanto fica|"
+        r"(?:(?:qual|quais) )?(?:o |os )?(?:precos?|valor(?:es)?)) )?"
+        r"(?:(?:o|do|dos|de) )?(?:iphone *)?([1-9]\d?) "
+        rf"((?:{variant})(?:{separator}(?:{variant}))+)",
+        short,
+    )
+    if not match:
+        return None
+    models = []
+    for suffix in re.split(separator, match[2]):
+        if suffix in {"normal", "comum", "base"}:
+            suffix = ""
+        elif suffix != "e":
+            suffix = " " + suffix
+        models.append(f"iPhone {match[1]}{suffix}")
+    return "Tem " + " ou ".join(dict.fromkeys(models)) + "?"
+
+
 async def _try_product_availability(
     self,
     text: str,
@@ -1045,32 +1063,47 @@ async def _try_product_availability(
     # Make shorthand alternatives explicit before resolving older catalog filters.
     if not image_description:
         short = _normalize(text).strip(" ?!.,")
-        pair = re.fullmatch(
-            r"(?:tem|teria|possui) (?:o )?(1[1-9]) normal (?:ou|e) (?:o )?pro max",
+        variants = _shared_iphone_variants(short)
+        plural = re.fullmatch(
+            r"(?:e |como (?:ta|estao|tao|esta) |tem |teria |quais sao )?"
+            r"(?:os |(?:a )?linha (?:completa )?(?:do |de )?)(?:iphones? *)?"
+            r"([1-9]\d?|xs|xr|x|se|air|[3-6] s)",
             short,
         )
-        plural = re.fullmatch(r"como (?:ta|estao|tao|esta) os (1[2-5])", short)
         price_pair = re.fullmatch(
             r"(?:e )?(?:(?:eu )?(?:queria|quero|gostaria de) saber |quais (?:sao )?|qual (?:e )?)?"
-            r"(?:os? )?(?:precos?|valor(?:es)?) (?:do |de |dos )?(?:iphone )?(1[1-9]) normal "
-            r"(?:e|ou) (?:do |o |de )?(?:iphone )?(1[1-9])$",
+            r"(?:os? )?(?:precos?|valor(?:es)?) (?:do |de |dos )?(?:iphone )?([1-9]\d?) normal "
+            r"(?:e|ou) (?:do |o |de )?(?:iphone )?([1-9]\d?)$",
             short,
         )
         if price_pair:
             text = f"Qual o preço do iPhone {price_pair[1]} e do iPhone {price_pair[2]}?"
             report_unavailable_models = True
             offer_other_models = False
-        elif pair:
-            text = f"Tem iPhone {pair[1]} ou iPhone {pair[1]} Pro Max?"
+        elif variants:
+            text = variants
             report_unavailable_models = True
             offer_other_models = False
-        elif plural and _has_recent_catalog_product_context(history) and _catalog_families(
-            _product_context_query(text, history)
-        ) == ("iphone",):
-            model = f"iPhone {plural[1]}"
-            variant = "Mini" if plural[1] in {"12", "13"} else "Plus"
-            text = f"Tem {model}, {model} {variant}, {model} Pro ou {model} Pro Max?"
-            offer_other_models = False
+        elif plural and (
+            "iphone" in short or "linha" in short
+            or (short.startswith(("como ", "tem ", "teria ")) and not _has_recent_catalog_product_context(history))
+            or (_has_recent_catalog_product_context(history)
+                and _catalog_families(_product_context_query(text, history)) == ("iphone",))
+        ):
+            generation = int(plural[1]) if plural[1].isdigit() else plural[1]
+            try:
+                items = await self.cache.available_device_items()
+            except Exception:
+                return AgentDecision(reply="Não consegui consultar o estoque agora.", confidence="medium")
+            matches = [item for item in items if _in_iphone_generation(item.name, generation)]
+            if not matches:
+                return AgentDecision(reply=f"Não localizei opções de iPhone {generation} disponíveis.", confidence="high")
+            selected = _sort_product_availability_items(matches)
+            return AgentDecision(
+                reply=_format_product_availability(selected),
+                product_references=[str(item.external_id) for item in selected if item.external_id],
+                confidence="high",
+            )
 
     # 265 GB is a common transposition of 256 GB in iPhone requests.
     # Restrict correction to explicit storage units and identifiable models.

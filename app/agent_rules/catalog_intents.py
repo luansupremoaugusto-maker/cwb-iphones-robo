@@ -430,20 +430,21 @@ def _is_variant_catalog_list_request(text: str) -> bool:
         )
     )
 
-def _is_all_iphone_17_line_request(text: str) -> bool:
-    """Recognize an explicit request for every iPhone 17 line variant."""
+def _is_all_iphone_line_request(text: str) -> bool:
+    """Recognize an explicit request for every variant of one iPhone generation."""
     normalized = _normalize(text)
-    if _requested_iphone_model_keys(normalized) != ((17, ""),):
+    models = _requested_iphone_model_keys(normalized)
+    if len(models) != 1 or models[0][1]:
         return False
     if _is_accessory_catalog_request(normalized):
         return False
-    if not re.search(r"\biphones?\s+17\b", normalized):
+    if not re.search(rf"\biphones?\s*{models[0][0]}\b", normalized):
         return False
     return bool(
         re.search(
             r"\btodos?\s+(?:eles|os\s+(?:modelos?|iphones?))\b|"
             r"\btodas?\s+(?:as\s+)?(?:opcoes|versoes|variantes)\b|"
-            r"\b(?:linha|geracao|familia)\s+(?:completa|17)\b|"
+            r"\b(?:linha|geracao|familia)\s+(?:completa|\d{1,2})\b|"
             r"\blinha\s+completa\b",
             normalized,
         )
@@ -472,7 +473,7 @@ def _is_generic_iphone_list_request(text: str) -> bool:
         return True
     if not re.search(r"\biphones?\b", normalized):
         return False
-    all_line_request = _is_all_iphone_17_line_request(text)
+    all_line_request = _is_all_iphone_line_request(text)
     if _requested_iphone_model_keys(text) and not all_line_request:
         return False
     if _is_accessory_catalog_request(normalized):
@@ -554,7 +555,7 @@ def _is_sealed_iphone_list_request(text: str) -> bool:
     if not re.search(r"\blacrados?\b", normalized):
         return False
     requested_models = _requested_iphone_model_keys(normalized)
-    if requested_models and not _is_all_iphone_17_line_request(normalized):
+    if requested_models and not _is_all_iphone_line_request(normalized):
         return False
     return bool(
         re.search(
