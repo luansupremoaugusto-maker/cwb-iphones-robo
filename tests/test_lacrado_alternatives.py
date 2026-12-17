@@ -1377,3 +1377,25 @@ async def test_normal_or_pro_max_then_next_generation(tmp_path, base_available):
             {"role": "user", "content": message},
             {"role": "assistant", "content": decision.reply},
         ])
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("available", [True, False])
+async def test_price_normal_and_other_model_after_17e_purchase(tmp_path, available):
+    agent = build_agent(tmp_path)
+    agent.cache.items = [
+        _seminovo_item(str(i), "iPhone " + model, "256 GB", 4140 + i * 100)
+        for i, model in enumerate(["16", "17", "17e", "17 Pro"])
+        if available or model != "17"
+    ]
+    decision = await agent.respond(
+        "E queria saber o preço do 17 normal e do 16",
+        history=[
+            {"role": "user", "content": "Opa tudo bem\nEu comprei meu iPhone 17e com vocês"},
+            {"role": "assistant", "content": "Opa, tudo bem! 😊 Que legal, obrigado por comprar com a gente. Como posso te ajudar com seu iPhone 17e?"},
+        ],
+    )
+    assert "R$ 4.140,00" in decision.reply
+    assert ("R$ 4.240,00" in decision.reply) == available, decision.reply
+    assert "iPhone 17" in decision.reply, decision.reply
+    assert set(decision.product_references) == ({"0", "1", "iphone-16-lacrado"} if available else {"0", "iphone-16-lacrado"})
+    assert not decision.handoff
