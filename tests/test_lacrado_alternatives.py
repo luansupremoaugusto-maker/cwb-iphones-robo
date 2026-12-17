@@ -1495,3 +1495,19 @@ async def test_generation_respects_customer_constraints(tmp_path, constraint, ex
     ]
     decision = await agent.respond("Como estão os 15?", history=history)
     assert set(decision.product_references) == expected, decision.reply
+
+
+@pytest.mark.asyncio
+async def test_generation_respects_monthly_limit(tmp_path):
+    agent = build_agent(tmp_path)
+    agent.cache.items = [
+        _seminovo_item("base", "iPhone 15", "128 GB", 2500),
+        _seminovo_item("pro", "iPhone 15 Pro", "128 GB", 3800),
+    ]
+    history = [
+        {"role": "user", "content": "Quero iPhone 15 em 12x de até R$ 300"},
+        {"role": "assistant", "content": "Qual iPhone 15 te interessa?"},
+    ]
+    decision = await agent.respond("Como estão os 15?", history=history)
+    assert decision.product_references == ["base"], decision.reply
+    assert "12x de R$" in decision.reply

@@ -1016,6 +1016,32 @@ def _catalog_condition_selection_query(
     return "\n".join([*model_lines, f"Tem disponível? {text} {' '.join(capacities)}"])
 
 
+def _filter_installment_budget(
+    public_candidates: list[Any],
+    installment_budget: tuple[int, float] | None,
+    entry_amount: float | None,
+) -> tuple[list[Any], dict[int, dict[str, Any]]]:
+    installment_quotes: dict[int, dict[str, Any]] = {}
+    if installment_budget is not None:
+        installment_count, monthly_limit = installment_budget
+        matching_installments: list[Any] = []
+        for item in public_candidates:
+            try:
+                result = (
+                    simulate_installment_with_entry(item, entry_amount, installment_count)
+                    if entry_amount is not None
+                    else simulate_installment(item, installment_count)
+                )
+                monthly_payment = float(result.get("valor_parcela_brl"))
+            except (TypeError, ValueError, OverflowError):
+                continue
+            if result.get("encontrado") and monthly_payment <= monthly_limit:
+                matching_installments.append(item)
+                installment_quotes[id(item)] = result
+        public_candidates = matching_installments
+    return public_candidates, installment_quotes
+
+
 def _in_iphone_generation(name: str, generation: int | str) -> bool:
     if isinstance(generation, str):
         return bool(re.search(rf"\biphone\s*{re.escape(generation)}\b", _normalize(name)))
@@ -1096,7 +1122,9 @@ async def _try_product_availability(
             except Exception:
                 return AgentDecision(reply="Não consegui consultar o estoque agora.", confidence="medium")
             context = _customer_product_request_context_query(f"iPhone {generation}", history)
-            budget = _extract_latest_budget_limit(context)
+            monthly = _extract_installment_budget(context)
+            entry = _extract_entry_amount(context) if monthly else None
+            budget = None if monthly else _extract_latest_budget_limit(context)
             ready_only = _is_pronta_entrega_only_request(context)
             sealed = _has_explicit_sealed_condition(_normalize(context))
             used = _has_seminovo_reference(_normalize(context))
@@ -1109,11 +1137,14 @@ async def _try_product_availability(
                 and (sealed == used or _is_sealed_item(item) == sealed)
                 and (not capacities or _capacity_key(item.capacity or item.name) in capacities)
             ]
+            matches, quotes = _filter_installment_budget(matches, monthly, entry)
             if not matches:
                 return AgentDecision(reply=f"Não localizei opções de iPhone {generation} disponíveis.", confidence="high")
             selected = _sort_product_availability_items(matches)
             return AgentDecision(
-                reply=_format_product_availability(selected),
+                reply=_format_product_availability(
+                    selected, installment_budget=monthly, installment_quotes=quotes, entry_amount=entry
+                ),
                 product_references=[str(item.external_id) for item in selected if item.external_id],
                 confidence="high",
             )
@@ -1802,24 +1833,9 @@ async def _try_product_availability(
         else None
     )
     entry_amount = _extract_entry_amount(customer_request_context) if installment_budget else None
-    installment_quotes: dict[int, dict[str, Any]] = {}
-    if installment_budget is not None:
-        installment_count, monthly_limit = installment_budget
-        matching_installments: list[Any] = []
-        for item in public_candidates:
-            try:
-                result = (
-                    simulate_installment_with_entry(item, entry_amount, installment_count)
-                    if entry_amount is not None
-                    else simulate_installment(item, installment_count)
-                )
-                monthly_payment = float(result.get("valor_parcela_brl"))
-            except (TypeError, ValueError, OverflowError):
-                continue
-            if result.get("encontrado") and monthly_payment <= monthly_limit:
-                matching_installments.append(item)
-                installment_quotes[id(item)] = result
-        public_candidates = matching_installments
+    public_candidates, installment_quotes = _filter_installment_budget(
+        public_candidates, installment_budget, entry_amount
+    )
 
     color_catalog_items = [
         *public_candidates,
