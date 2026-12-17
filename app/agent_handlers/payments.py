@@ -81,6 +81,7 @@ from app.agent_rules.payments import (
     _is_entry_amount_reply,
     _installment_condition_override,
     _parse_brl_amount,
+    _parse_entry_amount,
     _quoted_iphone_installment_request,
     _quoted_iphone_options,
     _recent_priced_catalog_options,
@@ -1419,8 +1420,10 @@ async def _try_entry_installment(
         return half_pix
 
     request_text = text
+    reply_amount = None
     if _is_entry_amount_reply(text, history):
-        request_text = f"Entrada de {text.strip()} e parcelar o restante"
+        reply_amount = _parse_entry_amount(re.sub(r"^r\$\s*", "", _normalize(text).rstrip(".!")))
+        request_text = "Simular entrada e parcelar o restante"
     # Resume an entry request left pending by the rate-only reply.
     if (
         re.fullmatch(r"(?:blz|beleza|ok|sim|pode sim|pode)[.!\s]*", _normalize(text))
@@ -1456,7 +1459,7 @@ async def _try_entry_installment(
             request_text = previous_user_request
 
     explicit_balance = _extract_customer_financed_balance(request_text)
-    entry_amount = _extract_entry_amount(request_text)
+    entry_amount = reply_amount if reply_amount is not None else _extract_entry_amount(request_text)
     if explicit_balance is not None and entry_amount is not None:
         balance, requested_count = explicit_balance
         if simulate_installment_balance(balance, requested_count).get("encontrado"):
