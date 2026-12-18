@@ -111,6 +111,11 @@ def test_spoken_entry_in_payment_request(message, expected):
     ("R$ mil e noventa e três", 1093),
     ("dezesseis", 16),
     ("50%", 1060),
+    ("metade", 1060),
+    ("meio a meio", 1060),
+    ("A metade!", 1060),
+    ("Metade de entrada", 1060),
+    ("meio a meio e parcelar o restante", 1060),
     ("cinquenta por cento", 1060),
     ("trinta e três por cento", 699.60),
     ("12,5 %", 265),
@@ -165,7 +170,9 @@ async def test_avista_entry_before_card_balance(tmp_path, message, entry):
         assert "3x de R$ 364,65" in decision.reply
         assert "4x de R$ 275,85" in decision.reply
     assert all(f"\n{i}x de R$" in decision.reply for i in range(1, 19))
-    if "%" in message or "cento" in message:
+    if entry == 1060:
+        assert "Simulação com 50% de entrada" in decision.reply
+    if entry == 1060 or "%" in message or "cento" in message:
         assert decision.reply.endswith(
             format_installment_table(simulate_installment_table_with_entry(item, entry))
         )
@@ -174,6 +181,11 @@ async def test_avista_entry_before_card_balance(tmp_path, message, entry):
 def test_percentage_needs_entry_context():
     prompt = [{"role": "assistant", "content": "Quanto pretende dar de entrada?"}]
     assert _percentage_entry_request("50%", []) is None
+    for answer in ("metade", "meio a meio"):
+        assert _percentage_entry_request(answer, []) is None
+        assert _percentage_entry_request(answer, [{"role": "assistant", "content": "Em quantas vezes?"}]) is None
+    for other in ("metade da entrada", "meio a meio em dois cartões", "metade de desconto"):
+        assert _percentage_entry_request(other, prompt) is None
     for message in ("94% de bateria", "50% de desconto", "5% de juros", "20% ou 30%"):
         assert _percentage_entry_request(message, prompt) is None
 

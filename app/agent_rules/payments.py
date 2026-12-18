@@ -749,6 +749,13 @@ def _percentage_entry_request(
     text: str, history: list[dict[str, str]] | None
 ) -> tuple[float, str] | None:
     normalized = _normalize(text)
+    half = re.fullmatch(
+        r"(?:(?:a )?metade|meio a meio)(?P<entry> (?:de|como) entrada)?"
+        r"(?: e parcelar (?:o )?(?:resto|restante|saldo))?[.!?]*",
+        normalized,
+    )
+    if half and (half["entry"] or _asked_for_entry(history)):
+        normalized = "50% de entrada"
     if not re.search(r"%|\bpor\s*cento\b", normalized):
         return None
     pending = _asked_for_entry(history)
