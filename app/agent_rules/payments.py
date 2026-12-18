@@ -7,6 +7,7 @@ from fractions import Fraction
 
 from app.adapters.catalog_cache import (
     _canonicalize_reversed_iphone_models,
+    _normalize_iphone_list_separators,
     _closed_iphone_model_range,
 )
 from app.agent import (
@@ -2048,6 +2049,7 @@ def _multi_model_installment_queries(
 ) -> tuple[str, ...]:
     """Split a multi-model installment request while keeping each model's details."""
     normalized = _canonicalize_reversed_iphone_models(_normalize(text))
+    normalized = _normalize_iphone_list_separators(normalized)
     requested_models = _requested_iphone_model_keys(normalized)
     if len(requested_models) <= 1:
         return ()
