@@ -80,6 +80,7 @@ from app.agent import (
     simulate_installment_table_with_entry,
 )
 from app.agent_rules.payments import (
+    _ENTRY_K,
     _is_entry_amount_reply,
     _installment_condition_override,
     _parse_brl_amount,
@@ -1570,7 +1571,14 @@ async def _try_entry_installment(
     if not has_installment_intent:
         return None
 
-    query = _installment_context_query(request_text, history)
+    # The abbreviated amount is not a product attribute (e.g. a 4K display).
+    product_text = re.sub(
+        rf"\b{_ENTRY_K}",
+        lambda match: "" if _parse_entry_amount(match[0]) == entry_amount else match[0],
+        request_text,
+        flags=re.IGNORECASE,
+    )
+    query = _installment_context_query(product_text, history)
     try:
         comparison = await _compare_entry_on_quoted_units(
             self.cache, query, request_text, entry_amount

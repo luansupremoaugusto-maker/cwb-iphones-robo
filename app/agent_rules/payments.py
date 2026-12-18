@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
 from fractions import Fraction
 
 from app.adapters.catalog_cache import (
@@ -684,8 +685,14 @@ _ENTRY_SPOKEN = (
 )
 
 
+_ENTRY_K = r"\d+(?:[.,]\d{1,3})?\s*k\b(?:\s+reais\b)?"
+
+
 def _parse_entry_amount(raw_value: str) -> float | None:
     value = _normalize(raw_value)
+    if re.fullmatch(_ENTRY_K, value):
+        multiplier = value.partition("k")[0].strip().replace(",", ".")
+        return float(Decimal(multiplier) * 1000)
     if not re.fullmatch(_ENTRY_SPOKEN, value):
         return _parse_brl_amount(raw_value)
 
@@ -713,7 +720,7 @@ _ENTRY_NUMBER = r"(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{1,2})?"
 
 def _is_entry_amount_reply(text: str, history: list[dict[str, str]] | None) -> bool:
     if not re.fullmatch(
-        rf"(?:r\$\s*)?(?:{_ENTRY_NUMBER}(?:\s*reais)?|{_ENTRY_SPOKEN})[.!]?",
+        rf"(?:r\$\s*)?(?:{_ENTRY_K}|{_ENTRY_NUMBER}(?:\s*reais)?|{_ENTRY_SPOKEN})[.!]?",
         _normalize(text).strip(),
     ):
         return False
@@ -823,7 +830,7 @@ def _percentage_entry_request(
 
 def _extract_entry_amount(text: str) -> float | None:
     normalized = _normalize(text)
-    amount = rf"(?:{_ENTRY_SPOKEN}|{_ENTRY_NUMBER})"
+    amount = rf"(?:{_ENTRY_K}|{_ENTRY_SPOKEN}|{_ENTRY_NUMBER})"
     cash_marker = r"[aà]\s*vista\b"
     has_entry_marker = "entrada" in normalized or "sinal" in normalized
     if has_entry_marker:
@@ -852,7 +859,7 @@ def _extract_entry_amount(text: str) -> float | None:
         match = re.search(pattern, normalized)
         if match:
             # Articles in "uma entrada" and "entrada de um iPhone" are not prices.
-            if re.match(r"\s*/", normalized[match.end(1):]) or re.match(
+            if re.match(r"\s*(?:/|k)", normalized[match.end(1):]) or re.match(
                 _FRACTION_VALUE, normalized[match.start(1):]
             ):
                 continue
