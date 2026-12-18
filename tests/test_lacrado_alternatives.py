@@ -1543,3 +1543,32 @@ def test_compact_list_preserves_variants_and_excludes_installment_counts():
         (15, "pro"), (16, "plus"), (17, "pro max"),
     )
     assert _requested_iphone_model_keys("iPhone 15 12 e 18x") == ((15, ""),)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("model", ["Air", "Duo"])
+async def test_named_iphone_batch_and_installments(tmp_path, model):
+    agent = build_agent(tmp_path)
+    agent.cache.items = [
+        _sealed_item("target", f"iPhone {model}", "256 GB", 5900),
+        _sealed_item("other", "iPhone 17", "256 GB", 6500),
+        _seminovo_item("used", "iPhone 13", "128 GB", 1790),
+    ]
+    query = f"Oii\nBoa tarde\nVcs tem o iPhone {model}\n?"
+    decision = await agent.respond(query, history=[])
+    assert decision.product_references == ["target"], decision.reply
+    assert "5.900,00" in decision.reply and "encomenda" in decision.reply.lower()
+    follow = await agent.respond(
+        "Esse valor vcs parcelam em até quantas vezes?",
+        history=[{"role": "user", "content": query}, {"role": "assistant", "content": decision.reply}],
+    )
+    assert f"iPhone {model}" in follow.reply and "5.900,00" in follow.reply
+    assert all(f"{n}x de R$" in follow.reply.splitlines()[n + 2] for n in range(1, 19))
+    assert not decision.handoff and not follow.handoff
+
+
+def test_named_iphone_requires_iphone_family():
+    from app.adapters.catalog_cache import _requested_iphone_model_keys
+
+    for query in ("MacBook Air", "iPad Air", "AirPods", "iPhone e iPad Air"):
+        assert not _requested_iphone_model_keys(query)

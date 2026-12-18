@@ -62,7 +62,7 @@ _MODEL_PATTERN = re.compile(
     r"e(?!\s+(?:(?:o|a|um|uma|do|da|dos|das|no|na)\s+)?"
     r"(?:iphone\s*)?\d{1,2}\b"
     r"|\s+eu\b)))?|"
-    r"(?P<legacy>xr))\b",
+    r"(?P<legacy>xr|(?<=iphone )(?:air|duo)))\b",
     flags=re.IGNORECASE,
 )
 
@@ -311,13 +311,13 @@ def _matches_requested_family(query: str, item: Any) -> bool:
 def _requested_iphone_model_key(value: Any) -> tuple[int | str, str] | None:
     normalized = _score_text(value)
     if re.search(r"\biphones?\b", normalized) and not re.search(
-        r"\biphones?\s+(?:\d{1,2}\b|xr\b)", normalized
+        r"\biphones?\s+(?:\d{1,2}\b|(?:xr|air|duo)\b)", normalized
     ) and not _REVERSED_IPHONE_MODEL_PATTERN.search(normalized):
         return None
     target = _model_key(value)
     if target is None:
         return None
-    if any(marker in normalized for marker in ("ipad", "macbook", "airpods", "apple watch")):
+    if any(family != "iphone" for family in _catalog_families(normalized)):
         return None
     return target
 
@@ -479,7 +479,7 @@ def _requested_iphone_model_keys(value: Any) -> tuple[tuple[int | str, str], ...
         line = re.sub(r"^\s*[-•*]\s*", "", raw_line)
         line_normalized = _normalize(line)
         if not re.match(
-            r"^\s*(?:iphone\s+(?:\d{1,2}\b|xr\b)|"
+            r"^\s*(?:iphone\s+(?:\d{1,2}\b|(?:xr|air|duo)\b)|"
             r"\d{1,2}\s+(?:pro\s+max|pro|max|plus|mini|air|e)\b)",
             line_normalized,
         ):
