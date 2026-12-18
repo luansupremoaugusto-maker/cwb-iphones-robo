@@ -111,6 +111,19 @@ def test_spoken_entry_in_payment_request(message, expected):
     ("R$ mil e noventa e três", 1093),
     ("dezesseis", 16),
     ("50%", 1060),
+    ("um terço", 706.67),
+    ("um terço do valor", 706.67),
+    ("1/3", 706.67),
+    ("um quarto", 530),
+    ("1 / 4", 530),
+    ("dois terços", 1413.33),
+    ("2/3 de entrada", 1413.33),
+    ("três quartos", 1590),
+    ("entrada de 3/4 e parcelar o saldo", 1590),
+    ("um quinto", 424),
+    ("cinco oitavos", 1325),
+    ("sete doze avos", 1236.67),
+    ("1/2", 1060),
     ("metade", 1060),
     ("meio a meio", 1060),
     ("A metade!", 1060),
@@ -172,15 +185,19 @@ async def test_avista_entry_before_card_balance(tmp_path, message, entry):
     assert all(f"\n{i}x de R$" in decision.reply for i in range(1, 19))
     if entry == 1060:
         assert "Simulação com 50% de entrada" in decision.reply
-    if entry == 1060 or "%" in message or "cento" in message:
-        assert decision.reply.endswith(
-            format_installment_table(simulate_installment_table_with_entry(item, entry))
-        )
+    assert decision.reply.endswith(
+        format_installment_table(simulate_installment_table_with_entry(item, entry))
+    )
 
 
 def test_percentage_needs_entry_context():
     prompt = [{"role": "assistant", "content": "Quanto pretende dar de entrada?"}]
     assert _percentage_entry_request("50%", []) is None
+    for message in ("1/3", "um quarto", "dois terços"):
+        assert _percentage_entry_request(message, []) is None
+        assert _extract_entry_amount(f"entrada de {message}") is None
+    for message in ("1/3/2027", "1/3 de desconto", "um quarto de hora", "1/3 da bateria"):
+        assert _percentage_entry_request(message, prompt) is None
     for answer in ("metade", "meio a meio"):
         assert _percentage_entry_request(answer, []) is None
         assert _percentage_entry_request(answer, [{"role": "assistant", "content": "Em quantas vezes?"}]) is None
@@ -200,7 +217,7 @@ async def test_percentage_entry_resumes_on_model_and_rounds_once(tmp_path):
     )
     cache.last_refresh = time.time()
     agent = AgentService(cache, FAQStore(settings.faq_file), settings, offline=True)
-    for invalid in ("0%", "cem por cento", "120%", "-10%"):
+    for invalid in ("0%", "cem por cento", "120%", "-10%", "1/0", "0/3", "4/3", "dois meios"):
         decision = await agent.respond(f"entrada de {invalid}")
         assert "menos de 100%" in decision.reply
         assert "18x de" not in decision.reply
@@ -239,7 +256,14 @@ async def test_percentage_entry_unit_choice_and_competing_intents(tmp_path):
     ])
     assert "Saldo restante para parcelar: R$ 1.540,00" in choice.reply
     assert "18x de" in choice.reply
-    for message in ("entrada de 20% ou 30%", "Como fica o iPhone 17 256 GB com 20% ou 30% de entrada?"):
+    request = "iPhone 14 128 GB com um terço de entrada"
+    offer = await agent.respond(request)
+    choice = await agent.respond("o de bateria 95%", history=[
+        {"role": "user", "content": request}, {"role": "assistant", "content": offer.reply}
+    ])
+    assert "Saldo restante para parcelar: R$ 1.466,67" in choice.reply
+    for message in ("entrada de 20% ou 30%", "Como fica o iPhone 17 256 GB com 20% ou 30% de entrada?",
+                    "entrada de 1/3 ou um quarto", "entrada de dois terços ou 50%"):
         reply = await agent.respond(message)
         assert "Qual percentual" in reply.reply
     trade = await agent.respond("Quero trocar meu iPhone 13 por um iPhone 17 256 GB com 30% de entrada")

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from fractions import Fraction
+
 from app.adapters.catalog_cache import (
     _matches_requested_apple_watch_model,
     _requested_apple_watch_model_keys,
@@ -1424,14 +1426,14 @@ async def _try_percentage_entry(
     selection = None
     if not request and history and history[-1].get("role") == "assistant":
         offer = history[-1].get("content", "")
-        pending = re.match(r"Simulação com ([\d,]+)% de entrada\n", offer)
+        pending = re.match(r"Simulação com ([\d,]+%|\d+/\d+) de entrada\n", offer)
         if pending and offer.endswith("Qual delas você quer simular?"):
             battery_choice = re.sub(r"\bbateria\s+(?=\d)", "", _normalize(text))
             selection = _catalog_battery_unit_selection_query(battery_choice, history) or (
                 _catalog_price_unit_selection_query(text, history)
             )
             if selection:
-                request = float(pending[1].replace(",", ".")), text
+                request = _percentage_entry_request(pending[1] + " de entrada", [])
     if (
         not request and history and len(history) >= 2
         and history[-1].get("role") == "assistant"
@@ -1464,8 +1466,11 @@ async def _try_percentage_entry(
     simulate = getattr(self.cache, "simulate_all_installments_with_percentage_entry", None)
     if callable(simulate) and _has_installment_product_context(query):
         result = await simulate(query, percent)
-        label = f"{percent:g}".replace(".", ",")
-        header = f"Simulação com {label}% de entrada\n\n"
+        if isinstance(percent, Fraction) and percent.denominator != 1:
+            label = str(percent / 100)
+        else:
+            label = f"{float(percent):g}%".replace(".", ",")
+        header = f"Simulação com {label} de entrada\n\n"
         if result.get("encontrado"):
             return AgentDecision(
                 reply=header + format_installment_table(result),
