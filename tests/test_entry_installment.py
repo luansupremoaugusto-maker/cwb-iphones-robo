@@ -101,6 +101,14 @@ def test_spoken_entry_in_payment_request(message, expected):
     ("1.100", 1100),
     ("R$ 1.100,00", 1100),
     ("1100 reais", 1100),
+    ("1k", 1000),
+    ("1K", 1000),
+    ("1,5k", 1500),
+    ("1.5k", 1500),
+    ("R$ 1,5K", 1500),
+    ("1,25 K reais", 1250),
+    ("1.5K de entrada e parcelar o restante em 4x", 1500),
+    ("1k no pix e parcelar o restante", 1000),
     ("mil e cem", 1100),
     ("quinhentos", 500),
     ("mil cento e cinquenta", 1150),
@@ -188,6 +196,17 @@ async def test_avista_entry_before_card_balance(tmp_path, message, entry):
     assert decision.reply.endswith(
         format_installment_table(simulate_installment_table_with_entry(item, entry))
     )
+
+
+def test_k_requires_entry_context():
+    assert _extract_entry_amount("entrada de 2,5K") == 2500
+    assert _extract_entry_amount("entrada de 1.5k") == 1500
+    assert _extract_entry_amount("entrada de 1kg") is None
+    assert _extract_entry_amount("tenho até 2k para comprar") is None
+    assert not _is_entry_amount_reply("1k", [{"role": "assistant", "content": "Qual seu orçamento?"}])
+    prompt = [{"role": "assistant", "content": "Quanto pretende dar de entrada?"}]
+    for value in ("1kg", "1k ou 2k", "1k%", "4K 60fps"):
+        assert not _is_entry_amount_reply(value, prompt)
 
 
 def test_percentage_needs_entry_context():
