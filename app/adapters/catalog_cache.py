@@ -392,6 +392,17 @@ _CATALOG_COLOR_PATTERN = "|".join(
 )
 
 
+def _normalize_iphone_list_separators(text: str) -> str:
+    """Restore omitted commas in model lists such as '12 13 e 14'."""
+    model = r"(?:iphone\s*)?1\d(?:\s*(?:pro max|pro|plus|mini|air)|e)?\b"
+    return re.sub(
+        rf"\b({model})\s+(?=(?:{model}\s+)+(?:e|ou)\s+{model}"
+        r"(?!\s*(?:%|x\b|vezes\b|parcel\w*|horas\b|hrs?\b|reais\b|gb\b)))",
+        r"\1, ",
+        text,
+    )
+
+
 def _requested_iphone_model_keys(value: Any) -> tuple[tuple[int | str, str], ...]:
     """Return all iPhone models joined as alternatives in a request."""
     normalized = _strip_installment_count_list(value)
@@ -403,6 +414,7 @@ def _requested_iphone_model_keys(value: Any) -> tuple[tuple[int | str, str], ...
     )
     line_aware_normalized = _strip_installment_count_list(line_aware_normalized)
     line_aware_normalized = _canonicalize_reversed_iphone_models(line_aware_normalized)
+    line_aware_normalized = _normalize_iphone_list_separators(line_aware_normalized)
     if any(family != "iphone" for family in _catalog_families(normalized)):
         return ()
 

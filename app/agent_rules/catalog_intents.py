@@ -579,7 +579,7 @@ def _is_cheapest_catalog_request(text: str) -> bool:
         return False
     if not re.search(
         r"\bmais\s+barat[oa]\b"
-        r"|\bmais\s+em\s+conta\b"
+        r"|\bmais\s+em\s+contas?\b"
         r"|\b(?:um|uma)\s+(?:mais\s+)?em\s+conta\b"
         r"|\bmenor\s+(?:preco|valor)\b",
         normalized,

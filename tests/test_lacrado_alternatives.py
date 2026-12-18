@@ -1511,3 +1511,35 @@ async def test_generation_respects_monthly_limit(tmp_path):
     decision = await agent.respond("Como estão os 15?", history=history)
     assert decision.product_references == ["base"], decision.reply
     assert "12x de R$" in decision.reply
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("available", [True, False])
+async def test_gift_cheapest_per_model_without_commas(tmp_path, available):
+    agent = build_agent(tmp_path)
+    agent.cache.items = [
+        _seminovo_item(model, "iPhone " + model, "128 GB", price)
+        for model, price in [("12", 1400), ("13", 1790), ("14", 2110), ("15", 1300)]
+        if available or model != "12"
+    ] + [_seminovo_item("extra", "iPhone 13", "256 GB", 1980)]
+    decision = await agent.respond(
+        "Gostaria de saber o valor do 12 13 e 14\nOs mais em contas\nPra dar de presente pro meu filho",
+        history=[
+            {"role": "user", "content": "Bom dia"},
+            {"role": "assistant", "content": "Bom dia! 😊 Como posso te ajudar?"},
+        ],
+    )
+    assert set(decision.product_references) == ({"12", "13", "14"} if available else {"13", "14"}), decision.reply
+    assert "1.790,00" in decision.reply and "2.110,00" in decision.reply
+    assert "iPhone 12" in decision.reply
+    assert ("1.400,00" in decision.reply) == available
+    assert not decision.handoff
+
+
+def test_compact_list_preserves_variants_and_excludes_installment_counts():
+    from app.adapters.catalog_cache import _requested_iphone_model_keys
+
+    assert _requested_iphone_model_keys("valor do 15 Pro 16 Plus ou 17 Pro Max") == (
+        (15, "pro"), (16, "plus"), (17, "pro max"),
+    )
+    assert _requested_iphone_model_keys("iPhone 15 12 e 18x") == ((15, ""),)
