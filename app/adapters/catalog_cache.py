@@ -4,6 +4,7 @@ import asyncio
 import re
 import unicodedata
 from decimal import Decimal, ROUND_HALF_UP
+from fractions import Fraction
 from typing import Any
 
 from app.adapters.mercado_phone import InventoryCache, score_item
@@ -1719,12 +1720,13 @@ class StoreCatalogCache(InventoryCache):
         return self._add_price_source(result, item)
 
     async def simulate_all_installments_with_percentage_entry(
-        self, query: str, percentage: float
+        self, query: str, percentage: float | Fraction
     ) -> dict[str, Any]:
         item, error = await self._select_priced_candidate(query)
         if error:
             return error
-        entry = (Decimal(str(item.price_brl)) * Decimal(str(percentage)) / 100).quantize(
+        share = Fraction(str(percentage)) / 100
+        entry = (Decimal(str(item.price_brl)) * share.numerator / share.denominator).quantize(
             Decimal("0.01"), rounding=ROUND_HALF_UP
         )
         result = simulate_installment_table_with_entry(item, float(entry))

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from fractions import Fraction
+
 from app.adapters.catalog_cache import (
     _canonicalize_reversed_iphone_models,
     _closed_iphone_model_range,
@@ -736,18 +738,48 @@ def _asked_for_entry(history: list[dict[str, str]] | None) -> bool:
 _PERCENT_VALUE = rf"(?<![\w.,])(-?\d+(?:[.,]\d+)?|zero|{_UNDER_1000})\s*(?:%|por\s*cento\b)"
 
 
+_DENOMINATORS = {
+    name: number for number, name in enumerate(
+        "meio terco quarto quinto sexto setimo oitavo nono decimo".split(), 2
+    )
+}
+_FRACTION_VALUE = (
+    rf"(?<![\w/.,])(-?\d{{1,6}} */ *\d{{1,6}}|"
+    rf"(?:zero|{_UNDER_1000}) (?:(?:{'|'.join(_DENOMINATORS)})s?|{_UNDER_1000} avos?))"
+    r"(?![\w/]| */)"
+)
+_ENTRY_SHARE = rf"(?:{_PERCENT_VALUE}|{_FRACTION_VALUE})"
+
+
+def _fraction_percentage(value: str) -> Fraction:
+    if "/" in value:
+        numerator, denominator = map(int, value.split("/"))
+    elif value.endswith((" avo", " avos")):
+        words = value.rsplit(" ", 1)[0]
+        pair = re.fullmatch(rf"({_UNDER_1000}) ({_UNDER_1000})", words)
+        if not pair:
+            return Fraction(0)
+        numerator, denominator = (int(_parse_entry_amount(word) or 0) for word in pair.groups())
+    else:
+        words, name = value.rsplit(" ", 1)
+        numerator = int(_parse_entry_amount(words) or 0)
+        denominator = _DENOMINATORS[name.removesuffix("s")]
+    # Keep repeating percentages exact until the entry is rounded to cents.
+    return Fraction(100 * numerator, denominator) if denominator else Fraction(0)
+
+
 def _has_entry_alternatives(text: str, history: list[dict[str, str]] | None) -> bool:
     normalized = _normalize(text)
     return bool(
         " ou " in normalized
         and ("entrada" in normalized or "sinal" in normalized or _asked_for_entry(history))
-        and re.search(rf"{_PERCENT_VALUE}\s+ou\s+{_PERCENT_VALUE}", normalized)
+        and re.search(rf"{_ENTRY_SHARE}\s+ou\s+{_ENTRY_SHARE}", normalized)
     )
 
 
 def _percentage_entry_request(
     text: str, history: list[dict[str, str]] | None
-) -> tuple[float, str] | None:
+) -> tuple[float | Fraction, str] | None:
     normalized = _normalize(text)
     half = re.fullmatch(
         r"(?:(?:a )?metade|meio a meio)(?P<entry> (?:de|como) entrada)?"
@@ -756,12 +788,12 @@ def _percentage_entry_request(
     )
     if half and (half["entry"] or _asked_for_entry(history)):
         normalized = "50% de entrada"
-    if not re.search(r"%|\bpor\s*cento\b", normalized):
-        return None
     pending = _asked_for_entry(history)
-    for match in re.finditer(_PERCENT_VALUE, normalized):
+    for match in re.finditer(_ENTRY_SHARE, normalized):
         before = normalized[:match.start()].strip()
         after = normalized[match.end():].strip(" .!?")
+        if match[2]:
+            after = re.sub(r"^do (?:valor|preco|total)(?: total)?\b", "", after).strip()
         if re.match(r"(?:(?:de|da) )?(?:desconto|bateria|juros|taxa|saude)\b", after):
             continue
         explicit = re.search(r"\b(?:entrada|sinal)(?: de| no valor de)?\s*:?$", before) or re.match(
@@ -775,7 +807,9 @@ def _percentage_entry_request(
         ):
             continue
         raw = match[1]
-        if raw == "zero":
+        if match[2]:
+            percent = _fraction_percentage(match[2])
+        elif raw == "zero":
             percent = 0.0
         elif raw.lstrip("-")[0].isdigit():
             percent = float(raw.replace(",", "."))
@@ -818,6 +852,10 @@ def _extract_entry_amount(text: str) -> float | None:
         match = re.search(pattern, normalized)
         if match:
             # Articles in "uma entrada" and "entrada de um iPhone" are not prices.
+            if re.match(r"\s*/", normalized[match.end(1):]) or re.match(
+                _FRACTION_VALUE, normalized[match.start(1):]
+            ):
+                continue
             if match.group(1) in {"um", "uma"} or re.match(
                 r"\s*(?:%|(?:por\s*cento|iphones?|aparelhos?|celulares?|parcelas?|vezes|x)\b)",
                 normalized[match.end(1):],
