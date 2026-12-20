@@ -38,7 +38,7 @@ async def test_special_closure_does_not_offer_visit_or_pickup(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("today", [(2026, 12, 28), (2027, 1, 4), (2027, 12, 24)])
+@pytest.mark.parametrize("today", [(2026, 12, 21), (2027, 1, 4), (2027, 12, 24)])
 async def test_normal_weekday_hours_are_unchanged(tmp_path, monkeypatch, today):
     now = datetime(*today, 10, tzinfo=ZoneInfo("America/Sao_Paulo"))
     monkeypatch.setattr(agent_module, "_store_now", lambda: now)
@@ -51,11 +51,11 @@ async def test_normal_weekday_hours_are_unchanged(tmp_path, monkeypatch, today):
 @pytest.mark.parametrize(
     ("question", "expected", "excluded", "handoff"),
     [
-        ("Posso passar aí depois do Natal dia 28 às 10h?", "28/12/2026", "25/12", True),
-        ("Posso passar aí segunda-feira depois do Natal às 10h?", "28/12/2026", "25/12", True),
+        ("Posso passar aí depois do Natal dia 28 às 10h?", "28/12/2026", "25/12", False),
+        ("Posso passar aí segunda-feira depois do Natal às 10h?", "28/12/2026", "25/12", False),
         (
             "Posso buscar dia 24/12 às 10h? Ou posso buscar dia 28/12 às 10h?",
-            "dentro do expediente", "24/12", False,
+            "28/12/2026", "24/12", False,
         ),
         (
             "Posso buscar dia 28/12 às 10h? Ou posso buscar dia 24/12 às 10h?",
@@ -95,3 +95,70 @@ async def test_closure_with_additional_context(tmp_path, monkeypatch, question, 
     assert date_label in decision.reply
     assert "fechada" in decision.reply
     assert not decision.handoff
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("day", range(13))
+async def test_recess_every_day(tmp_path, monkeypatch, day):
+    from datetime import timedelta
+    now = datetime(2026, 12, 22, 10, tzinfo=ZoneInfo("America/Sao_Paulo")) + timedelta(days=day)
+    monkeypatch.setattr(agent_module, "_store_now", lambda: now)
+    decision = await build_agent(tmp_path).respond("Posso retirar hoje?")
+    assert "04/01/2027" in decision.reply and "motoboy" in decision.reply
+    assert "somente Pix" in decision.reply and not decision.handoff
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("question", "expected", "handoff"), [
+    ("Posso ir aí dia 5 de janeiro às 14h?", "05/01/2027", True),
+    ("Posso retirar dia 05/01 às 14h?", "05/01/2027", True),
+    ("Posso agendar para 04/01 às 8h?", "9h", False),
+    ("Pode guardar esse aparelho até janeiro?", "sem garantir", False),
+    ("Quero registrar meu interesse", "sem reserva", True),
+    ("Quero comprar agora", "motoboy", False),
+    ("Quando vocês voltam?", "04/01/2027", False),
+])
+async def test_recess_sales(tmp_path, monkeypatch, question, expected, handoff):
+    monkeypatch.setattr(agent_module, "_store_now", lambda: datetime(2026, 12, 23, 10))
+    decision = await build_agent(tmp_path).respond(question)
+    assert expected in decision.reply
+    assert decision.handoff is handoff
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("today", [(2026, 12, 21), (2026, 12, 23), (2027, 1, 4)])
+async def test_pix_is_permanent(tmp_path, monkeypatch, today):
+    monkeypatch.setattr(agent_module, "_store_now", lambda: datetime(*today, 10))
+    agent = build_agent(tmp_path)
+    for question in ("Consegue entregar parcelado?", "Tem maquininha na entrega?", "Me manda um link de pagamento"):
+        answer = (await agent.respond(question)).reply.lower()
+        assert "somente pix" in answer or "exclusivamente por pix" in answer
+        assert "presencialmente" in answer
+        assert "sedex.," not in answer
+    first = await agent.respond("Vocês entregam?")
+    followup = await agent.respond("E no cartão?", history=[{"role": "assistant", "content": first.reply}])
+    assert "somente pix" in followup.reply.lower()
+
+
+@pytest.mark.asyncio
+async def test_recess_notice_persists(tmp_path, monkeypatch):
+    from app.storage.database import Repository, build_engine
+    from app.agent_rules.store import RECESS_NOTICE
+    from test_photo_delivery import _ZapiStub, MessageProcessor, Settings, IncomingMessage
+
+    repo = Repository(build_engine(f"sqlite:///{tmp_path / 'test.db'}"))
+    repo.initialize()
+    zapi = _ZapiStub()
+    processor = MessageProcessor(Settings(), repo, zapi, agent=None)
+    phone = "5541999999999"
+    repo.get_or_create_conversation(phone, "Teste")
+    for i, (year, month, day, hour) in enumerate([
+        (2026, 12, 21, 17), (2026, 12, 22, 0), (2026, 12, 30, 10),
+        (2027, 1, 4, 8), (2027, 1, 4, 9),
+    ]):
+        now = datetime(year, month, day, hour)
+        monkeypatch.setattr(agent_module, "_store_now", lambda: now)
+        assert agent_module._office_recess() == (i in (1, 2, 3))
+        incoming = IncomingMessage(event_id=str(i), message_id=str(i), phone=phone, kind="text", text="Oi")
+        await processor._send_customer(incoming, "Olá!")
+        assert (RECESS_NOTICE in zapi.text_calls[-1]["message"]) == (i == 1)

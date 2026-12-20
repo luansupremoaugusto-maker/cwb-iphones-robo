@@ -124,7 +124,8 @@ CATALOG_BUYER_INTEREST_CLARIFICATION_REPLY = (
     "modelo ou enviar a foto para eu conferir o estoque e o preço certinho."
 )
 DELIVERY_FEE_HANDOFF_REPLY = (
-    "Vou encaminhar sua mensagem para um atendente confirmar a taxa e o prazo de entrega."
+    "Vou encaminhar sua mensagem para um atendente confirmar a taxa e o prazo de entrega. "
+    "Para entregas, aceitamos somente Pix antecipado."
 )
 DELIVERY_FEE_HANDOFF_REASON = "Taxa e prazo de entrega precisam ser cotados com um atendente"
 CASE_ACCESSORY_REPLY = (
@@ -2818,6 +2819,12 @@ class AgentService:
         prompt = "\n".join([*context_lines, f"Cliente: {current}"])
         started_at = time.perf_counter()
         try:
+            if _office_recess():
+                prompt = (
+                    "Regra vigente: escritório fechado até 04/01/2027 às 9h. "
+                    "Só atendimento online e entregas por Pix antecipado. "
+                    "Não ofereça retirada antes do retorno nem confirme reservas.\n" + prompt
+                )
             result = await Runner.run(self.agent, prompt, max_turns=6)
         except Exception as exc:
             self._record_model_run("customer_agent", started_at, error=exc)
@@ -3052,6 +3059,46 @@ class AgentService:
         text: str,
         history: list[dict[str, str]] | None = None,
         image_description: str | None = None,
+    ) -> AgentDecision:
+        if _office_recess() and not image_description and re.fullmatch(
+            r"(?:quero|pode|gostaria de) registrar (?:o )?meu interesse[?!. ]*", _normalize(text)
+        ):
+            return AgentDecision(
+                reply="Vou encaminhar seu interesse à equipe, sem reserva nem garantia de preço ou estoque. "
+                "Para uma visita a partir de 04/01 às 9h, informe o dia e horário de preferência.",
+                handoff=True, handoff_reason="Registrar interesse sem reserva", confidence="high",
+            )
+        if _office_recess() and not image_description and re.fullmatch(
+            r"(?:quero|gostaria de) (?:comprar agora|fechar a compra)[?!. ]*", _normalize(text)
+        ):
+            return AgentDecision(
+                reply="Seguimos vendendo pelo WhatsApp! Para entrega por motoboy, aceitamos somente Pix "
+                "antecipado. Qual é seu bairro ou CEP para confirmarmos taxa e prazo?",
+                confidence="high",
+            )
+        if _office_recess() and re.fullmatch(
+            r"(?:quando (?:voces )?(?:voltam|retornam|reabrem)|(?:voces )?(?:estao )?em recesso|"
+            r"(?:queria|quero|posso) ver (?:o )?aparelho pessoalmente)[?!. ]*",
+            _normalize(text),
+        ):
+            return AgentDecision(reply=_recess_reply(), confidence="high")
+        decision = await self._respond(text, history, image_description)
+        reply = decision.reply
+        if re.search(r"\b18\s*x\b|\b18 vezes\b|\bmaquina fisica\b", _normalize(reply)):
+            if _office_recess() and "04/01" not in reply:
+                reply = "Atendimento presencial a partir de 04/01/2027 às 9h.\n\n" + reply
+            if "presencialmente" not in reply.lower():
+                reply += "\n\nCartão e parcelamento somente presencialmente no escritório"
+                reply += "."
+            if "somente pix" not in reply.lower() and "exclusivamente por pix" not in reply.lower():
+                reply += " " + DELIVERY_PIX
+        return decision.model_copy(update={"reply": reply})
+
+    async def _respond(
+        self,
+        text: str,
+        history: list[dict[str, str]] | None,
+        image_description: str | None,
     ) -> AgentDecision:
         quoted_offer = None
         if history and history[-1].get("whatsapp_quote") == "true":
@@ -5450,6 +5497,9 @@ from .agent_rules.store import (
     _store_hours,
     _store_hours_reply,
     _store_now,
+    _office_recess,
+    _recess_reply,
+    DELIVERY_PIX,
     _today_label,
     _today_store_reply,
     _tomorrow_store_reply,

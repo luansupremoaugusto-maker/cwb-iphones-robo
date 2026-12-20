@@ -335,6 +335,10 @@ def _is_payment_link_request(text: str) -> bool:
     if not normalized:
         return False
     phrases = (
+        "parcelamento a distancia",
+        "parcelar a distancia",
+        "cartao a distancia",
+        "parcelado a distancia",
         "link de pagamento",
         "link para pagamento",
         "link do pagamento",

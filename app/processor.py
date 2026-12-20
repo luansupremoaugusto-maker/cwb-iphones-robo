@@ -11,7 +11,7 @@ from app.adapters.openai_media import OpenAIMediaError
 from app.adapters.zapi import SendResult, ZapiClient, ZapiError, normalize_received_callback
 from app.admin import AdminCommandService, admin_role_allows
 from app.agent import DEVICE_REPAIR_HISTORY_REASON, AgentService, standalone_greeting
-from app.agent_rules.store import _delivery_or_pickup_reply, _is_seller_handoff_request
+from app.agent_rules.store import RECESS_NOTICE, _office_recess, _delivery_or_pickup_reply, _is_seller_handoff_request
 from app.config import Settings, normalize_phone
 from app.schemas import AgentDecision, IncomingMessage
 from app.storage.database import Repository, utc_now
@@ -373,6 +373,9 @@ class MessageProcessor:
             newer_than=utc_now() - AGENT_CONTEXT_WINDOW,
         )
 
+        for item in previous_history:
+            if item["role"] == "assistant":
+                item["content"] = item["content"].removeprefix(RECESS_NOTICE + "\n\n")
         stored_message_ids: list[int] = []
         for incoming in incoming_messages:
             stored_message_ids.append(
@@ -669,7 +672,12 @@ class MessageProcessor:
             text=None,
             reply_to=incoming.message_id,
         ):
-            await self._send_phone(incoming.phone, text, reply_to=incoming.message_id)
+            notice = None
+            if _office_recess() and not self.repository.sent_notice(incoming.phone, "office_recess_2026"):
+                notice = "office_recess_2026"
+                if "04/01/2027" not in text or "motoboy" not in text:
+                    text = f"{RECESS_NOTICE}\n\n{text}"
+            await self._send_phone(incoming.phone, text, reply_to=incoming.message_id, notice=notice)
         for index, image_url in enumerate(image_urls or []):
             normalized_url = image_url
             if self.photo_normalizer is not None:
@@ -751,6 +759,7 @@ class MessageProcessor:
         text: str,
         reply_to: str | None = None,
         kind: str = "text",
+        notice: str | None = None,
     ) -> SendResult:
         result = SendResult(sent=False)
         provider_id: str | None = None
@@ -770,7 +779,7 @@ class MessageProcessor:
             kind=kind,
             text=text,
             provider_message_id=provider_id,
-            raw={"suppressed": result.suppressed, "reply_to": reply_to},
+            raw={"suppressed": result.suppressed, "reply_to": reply_to, "notice": notice},
         )
         return result
 

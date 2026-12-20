@@ -25,13 +25,37 @@ from app.agent import (
     timezone,
 )
 
-# One-off dates confirmed by the store; regular opening hours remain unchanged.
-_SPECIAL_CLOSURE_DATES = frozenset({
-    date(2026, 12, 24),
-    date(2026, 12, 25),
-    date(2026, 12, 31),
-    date(2027, 1, 1),
-})
+RECESS_START = date(2026, 12, 22)
+OFFICE_RETURN = date(2027, 1, 4)
+_SPECIAL_CLOSURE_DATES = frozenset(
+    RECESS_START + timedelta(days=i) for i in range((OFFICE_RETURN - RECESS_START).days)
+)
+RECESS_NOTICE = (
+    "🎄 Nosso escritório está em recesso. Voltamos presencialmente em 04/01/2027 às 9h. "
+    "Seguimos vendendo pelo WhatsApp e entregando por motoboy somente com Pix antecipado."
+)
+DELIVERY_PIX = "Para entregas, aceitamos somente Pix antecipado."
+
+
+def _office_recess() -> bool:
+    now = _store_now()
+    return now.date() in _SPECIAL_CLOSURE_DATES or (
+        now.date() == OFFICE_RETURN and now.hour < 9
+    )
+
+
+def _recess_reply(day: datetime | None = None) -> str:
+    intro = "O escritório está em recesso."
+    if day is not None:
+        article = "na" if day.weekday() < 5 else "no"
+        intro = f"A loja fica fechada {article} {_today_label(day)} para atendimento presencial e retirada."
+    return (
+        f"{intro} Voltamos em 04/01/2027 às 9h, com horário marcado. "
+        "Seguimos atendendo pelo WhatsApp e entregando por motoboy. "
+        f"{DELIVERY_PIX} Qual é seu bairro ou CEP para a equipe verificar taxa e prazo?"
+    )
+
+
 _YEAR_END_DAY_RE = re.compile(
     r"\b(?:(?:vespera\s+(?:de|do)\s+)?(?:natal|ano[- ]novo)"
     r"|reveillon|virada\s+do\s+ano)\b"
@@ -266,7 +290,7 @@ def _is_delivery_payment_question(
     has_payment_context = bool(
         re.search(
             r"\b(?:pagamento|pagar|pago|parcelad\w*|parcelamento|pix|dinheiro|"
-            r"debito|credito|cartao)\b",
+            r"debito|credito|cartao|maquininha|\d{1,2}x)\b",
             normalized,
         )
     )
@@ -292,7 +316,7 @@ def _is_delivery_quote_followup(
         "qual e seu bairro ou cep" in latest_assistant_reply
         and "taxa" in latest_assistant_reply
         and "prazo" in latest_assistant_reply
-        and "pagamento" in latest_assistant_reply
+        and ("pagamento" in latest_assistant_reply or "pix antecipado" in latest_assistant_reply)
         and re.search(r"\b(?:entrega|motoboy|sedex)\b", latest_assistant_reply)
     ):
         return False
@@ -377,7 +401,7 @@ def _delivery_or_pickup_reply(
     replies: list[str] = []
     if _has_pickup_reference(normalized):
         replies.append(
-            faq.get("retirada")
+            (_recess_reply() if _office_recess() else faq.get("retirada"))
             or "Você pode retirar pessoalmente em nosso escritório, com horário marcado. O pagamento é feito na hora da retirada."
         )
     if force_delivery or _has_shipping_reference(normalized):
@@ -392,6 +416,8 @@ def _delivery_or_pickup_reply(
                 faq.get("entrega")
                 or "Enviamos para Curitiba e região por motoboy. Para fora de Curitiba, enviamos por Sedex."
             )
+    if replies and (force_delivery or _has_shipping_reference(normalized)) and "pix" not in replies[-1].lower():
+        replies[-1] += " " + DELIVERY_PIX
     return "\n\n".join(reply for reply in replies if reply)
 
 def _is_visit_unavailability_message(text: str) -> bool:
@@ -431,7 +457,7 @@ def _delivery_payment_reply(
         "Enviamos para Curitiba e região por motoboy. Para fora de Curitiba, enviamos por Sedex."
     )
     delivery = re.sub(
-        r"\s*O pagamento deve ser antecipado antes do despacho\.?",
+        r"\s*O pagamento deve ser antecipado antes do despacho(?:, exclusivamente por Pix)?\.?",
         "",
         delivery,
         flags=re.IGNORECASE,
@@ -443,6 +469,15 @@ def _delivery_payment_reply(
         flags=re.IGNORECASE,
     ).strip()
     payment = faq.get("pagamento") or PAYMENT_METHODS_REPLY
+    payment = payment.removesuffix(" " + DELIVERY_PIX)
+    if "presencialmente" not in payment.lower():
+        payment = "Somente presencialmente no escritório: " + payment
+    if _office_recess():
+        payment = (
+            "Pagamento parcelado somente presencialmente na máquina física no escritório, "
+            "a partir de 04/01/2027 às 9h, em até 18x."
+        )
+        prioritize_pickup = False
     acknowledgement = (
         "Entendi que você não consegue vir até a loja. " if acknowledge_cannot_visit else ""
     )
@@ -458,7 +493,7 @@ def _delivery_payment_reply(
             _normalize(text),
         )
     )
-    shipping_payment = "Para envio, o pagamento deve ser antecipado antes do despacho."
+    shipping_payment = "Para envio, o pagamento deve ser antecipado antes do despacho, exclusivamente por Pix."
     if asks_about_payment_at_delivery or acknowledge_cannot_visit:
         shipping_payment += " Não é possível pagar na entrega."
     if acknowledge_cannot_visit or not prioritize_pickup:
@@ -490,6 +525,10 @@ def _extract_time_reference(text: str) -> tuple[int, str] | None:
 
 def _pickup_schedule_reply(faq: FAQStore, text: str) -> str:
     normalized = _normalize(text)
+    if _office_recess():
+        requested = _visit_date_for_request(text)
+        if requested is None or requested.date() in _SPECIAL_CLOSURE_DATES:
+            return _recess_reply(requested)
     day_names = {
         "segunda": ("segunda-feira", "Na"),
         "terca": ("terça-feira", "Na"),
@@ -786,6 +825,8 @@ def _is_reservation_request(text: str) -> bool:
         "separar",
         "deixar separado",
         "guardar o aparelho",
+        "guardar esse",
+        "guardar este",
         "guardar ele",
     )
     return any(phrase in normalized for phrase in phrases)
@@ -1089,6 +1130,8 @@ def _store_hours(faq: FAQStore) -> str:
     )
 
 def _store_hours_reply(faq: FAQStore) -> str:
+    if _office_recess():
+        return _recess_reply()
     hours = _store_hours(faq)
     if "marcad" in _normalize(hours):
         return hours
@@ -1096,6 +1139,8 @@ def _store_hours_reply(faq: FAQStore) -> str:
 
 def _today_store_reply(faq: FAQStore, *, include_physical_store: bool = True) -> str:
     current = _store_now()
+    if current.date() in _SPECIAL_CLOSURE_DATES:
+        return _recess_reply(current)
     if _is_business_weekday(current) and current.hour >= 18:
         return _tomorrow_store_reply(faq, include_physical_store=include_physical_store)
     today = _today_label(current)
@@ -1118,6 +1163,8 @@ def _today_store_reply(faq: FAQStore, *, include_physical_store: bool = True) ->
 def _tomorrow_store_reply(faq: FAQStore, *, include_physical_store: bool = True) -> str:
     current = _store_now()
     tomorrow = current + timedelta(days=1)
+    if tomorrow.date() in _SPECIAL_CLOSURE_DATES:
+        return _recess_reply(tomorrow)
     tomorrow_label = _today_label(tomorrow)
     address = _store_address(faq)
     intro = "Sim, temos loja física. " if include_physical_store else ""
@@ -1147,10 +1194,7 @@ def _visit_date_for_request(
 
 
 def _special_closure_reply(day: datetime) -> str:
-    return (
-        f"Em {_today_label(day)}, a loja estará fechada, sem atendimento "
-        "nem retirada. Podemos combinar em outro dia de atendimento."
-    )
+    return _recess_reply(day)
 
 
 def _special_closure_for_store_request(text: str) -> datetime | None:
@@ -1283,6 +1327,8 @@ def _visit_date_in_clause(normalized: str, current: datetime) -> datetime | None
     return current + timedelta(days=days_ahead)
 
 def _visit_day_reply(visit_day: datetime) -> str:
+    if visit_day.date() in _SPECIAL_CLOSURE_DATES:
+        return _recess_reply(visit_day)
     day_label = _today_label(visit_day)
     if _is_business_weekday(visit_day):
         return (
@@ -1303,6 +1349,10 @@ def _reservation_policy(faq: FAQStore) -> str:
 
 def _reservation_reply(faq: FAQStore, visit_day: datetime | None = None) -> str:
     reason = _reservation_policy(faq)
+    if _office_recess():
+        reason += " Posso registrar seu interesse, sem garantir preço ou disponibilidade."
+        if visit_day is None:
+            return f"{reason} Qual dia e horário a partir de 04/01/2027 às 9h prefere para uma visita?"
     if visit_day is not None:
         return (
             f"{reason} Não consigo garantir que o aparelho continue disponível até a visita. "

@@ -9,6 +9,9 @@ from app.agent_rules.store import (
     _declines_visit_day,
     _is_tomorrow_store_status_request,
     _requests_first_visit_slot,
+    OFFICE_RETURN,
+    _office_recess,
+    _recess_reply,
     _special_closure_for_store_request,
     _special_closure_reply,
     _store_now,
@@ -125,7 +128,7 @@ def _try_delivery_payment(
         return AgentDecision(
             reply=(
                 "Obrigado! Vou encaminhar seu endereço para um atendente confirmar "
-                "a taxa e o prazo da entrega e orientar como concluir o pagamento antes do envio."
+                "a taxa e o prazo da entrega e orientar como concluir o pagamento somente por Pix antes do envio."
             ),
             handoff=True,
             handoff_reason=DELIVERY_FEE_HANDOFF_REASON,
@@ -173,11 +176,24 @@ def _try_delivery_payment(
                 "despachamos o aparelho no mesmo dia após a confirmação do pagamento. "
                 "Um atendente confirma a taxa e a previsão de chegada."
             )
+        if _office_recess() and methods != {"sedex"}:
+            reply = "Enviamos por motoboy em Curitiba e região. Um atendente confirma taxa e prazo."
+        reply += " Para entregas, aceitamos somente Pix antecipado."
         return AgentDecision(reply=reply, confidence="high")
 
     acknowledge_cannot_visit = (
         _is_visit_unavailability_message(text) and _has_delivery_context(history)
     )
+    if _has_delivery_context((history or [])[-2:]) and re.fullmatch(
+        r"(?:e )?(?:(?:da pra|posso|consigo|pode|aceita[m]?) )?(?:pagar )?"
+        r"(?:(?:no|com|por) )?(?:cartao|credito|debito|dinheiro|parcelado|parcelar|maquininha)[?!. ]*",
+        _normalize(text),
+    ):
+        return AgentDecision(
+            reply="Para entregas, aceitamos somente Pix antecipado. Cartão e parcelamento somente no escritório."
+            + (" Voltamos em 04/01/2027 às 9h." if _office_recess() else ""),
+            confidence="high",
+        )
     if not acknowledge_cannot_visit and not _is_delivery_payment_question(text):
         return None
     return AgentDecision(
@@ -219,6 +235,10 @@ def _try_delivery_or_pickup(
             confidence="high",
         )
     if pickup_schedule_request:
+        if _office_recess() and _visit_date_for_request(text) is not None:
+            scheduled = _try_visit_scheduling(self, text, history)
+            if scheduled is not None:
+                return scheduled
         return AgentDecision(
             reply=_pickup_schedule_reply(self.faq, text),
             confidence="high",
@@ -265,7 +285,7 @@ def _try_visit_scheduling(
     text: str,
     history: list[dict[str, str]] | None,
 ) -> AgentDecision | None:
-    is_visit = _is_visit_request(text)
+    is_visit = _is_visit_request(text) or (_office_recess() and _is_pickup_schedule_request(text))
     is_followup = _is_appointment_followup(text, history)
     pending_reservation = is_followup and _has_unanswered_reservation_request(history)
     is_reservation = _is_reservation_request(text) or pending_reservation
@@ -310,6 +330,13 @@ def _try_visit_scheduling(
             else _visit_day_reply(visit_day)
         )
         return AgentDecision(reply=reply, confidence="high")
+    if visit_day is None and _office_recess() and not is_reservation:
+        return AgentDecision(reply=_recess_reply(), confidence="high")
+    if visit_day is not None and visit_day.date() == OFFICE_RETURN and visit_time and visit_time < "09:00":
+        return AgentDecision(
+            reply="No dia 04/01/2027 voltamos às 9h. Qual horário entre 9h e 18h prefere?",
+            confidence="high",
+        )
     if visit_day is not None and pickup_window:
         return AgentDecision(
             reply=(
