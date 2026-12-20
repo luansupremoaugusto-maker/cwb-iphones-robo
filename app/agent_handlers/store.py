@@ -332,9 +332,18 @@ def _try_visit_scheduling(
         return AgentDecision(reply=reply, confidence="high")
     if visit_day is None and _office_recess() and not is_reservation:
         return AgentDecision(reply=_recess_reply(), confidence="high")
-    if visit_day is not None and visit_day.date() == OFFICE_RETURN and visit_time and visit_time < "09:00":
+    requested_time = visit_time or (_visit_time_for_request(context) if pickup_window else None)
+    if (
+        visit_day is not None
+        and (_office_recess() or visit_day.date() == OFFICE_RETURN)
+        and requested_time
+        and not "09:00" <= requested_time < "18:00"
+    ):
         return AgentDecision(
-            reply="No dia 04/01/2027 voltamos às 9h. Qual horário entre 9h e 18h prefere?",
+            reply=(
+                f"Em {_today_label(visit_day)}, {requested_time} fica fora do expediente. "
+                "Qual horário a partir das 9h e antes das 18h prefere?"
+            ),
             confidence="high",
         )
     if visit_day is not None and pickup_window:

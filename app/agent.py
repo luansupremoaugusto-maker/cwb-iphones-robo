@@ -3060,7 +3060,8 @@ class AgentService:
         history: list[dict[str, str]] | None = None,
         image_description: str | None = None,
     ) -> AgentDecision:
-        if _office_recess() and not image_description and re.fullmatch(
+        recess = _office_recess()
+        if recess and not image_description and re.fullmatch(
             r"(?:quero|pode|gostaria de) registrar (?:o )?meu interesse[?!. ]*", _normalize(text)
         ):
             return AgentDecision(
@@ -3068,7 +3069,7 @@ class AgentService:
                 "Para uma visita a partir de 04/01 às 9h, informe o dia e horário de preferência.",
                 handoff=True, handoff_reason="Registrar interesse sem reserva", confidence="high",
             )
-        if _office_recess() and not image_description and re.fullmatch(
+        if recess and not image_description and re.fullmatch(
             r"(?:quero|gostaria de) (?:comprar agora|fechar a compra)[?!. ]*", _normalize(text)
         ):
             return AgentDecision(
@@ -3076,7 +3077,7 @@ class AgentService:
                 "antecipado. Qual é seu bairro ou CEP para confirmarmos taxa e prazo?",
                 confidence="high",
             )
-        if _office_recess() and re.fullmatch(
+        if recess and not image_description and re.fullmatch(
             r"(?:quando (?:voces )?(?:voltam|retornam|reabrem)|(?:voces )?(?:estao )?em recesso|"
             r"(?:queria|quero|posso) ver (?:o )?aparelho pessoalmente)[?!. ]*",
             _normalize(text),
@@ -3085,11 +3086,10 @@ class AgentService:
         decision = await self._respond(text, history, image_description)
         reply = decision.reply
         if re.search(r"\b18\s*x\b|\b18 vezes\b|\bmaquina fisica\b", _normalize(reply)):
-            if _office_recess() and "04/01" not in reply:
+            if recess and "04/01" not in reply and reply != self.faq.get("pagamento"):
                 reply = "Atendimento presencial a partir de 04/01/2027 às 9h.\n\n" + reply
             if "presencialmente" not in reply.lower():
-                reply += "\n\nCartão e parcelamento somente presencialmente no escritório"
-                reply += "."
+                reply += "\n\nCartão e parcelamento somente presencialmente no escritório."
             if "somente pix" not in reply.lower() and "exclusivamente por pix" not in reply.lower():
                 reply += " " + DELIVERY_PIX
         return decision.model_copy(update={"reply": reply})
