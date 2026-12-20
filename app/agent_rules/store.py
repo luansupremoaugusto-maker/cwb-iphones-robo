@@ -179,6 +179,11 @@ def _is_same_day_pickup_request(text: str) -> bool:
 
 def _is_pickup_schedule_request(text: str) -> bool:
     normalized = _normalize(text)
+    if _office_recess() and re.search(
+        r"\b(?:posso|consigo|vou|quero|podemos|pode)\s+(?:ir\s+)?(?:retirar|buscar|pegar)\b",
+        normalized,
+    ) and _visit_date_for_request(text) is not None:
+        return True
     if _is_same_day_pickup_request(text):
         return True
     if not normalized or _has_sealed_reference(normalized):
@@ -266,6 +271,8 @@ def _is_delivery_followup_request(
         return True
     if not _has_delivery_context(history):
         return False
+    if re.fullmatch(r"(?:entao )?(?:quero |prefiro |pode ser )?(?:por |de )?motoboy[?!. ]*", normalized):
+        return True
     return bool(
         re.search(
             r"\b(?:conseguem?|podem?|poderiam?)\s+(?:me\s+)?(?:mandar|enviar)\b",
@@ -1015,7 +1022,16 @@ def _has_unanswered_reservation_request(history: list[dict[str, str]] | None) ->
 def _is_appointment_followup(text: str, history: list[dict[str, str]] | None) -> bool:
     """Use appointment history only when the current message looks like a reply to it."""
     if not _has_appointment_prompt(history):
-        return False
+        latest = (history or [{}])[-1]
+        return bool(
+            latest.get("role") == "assistant"
+            and "Voltamos em 04/01/2027 às 9h, com horário marcado" in latest.get("content", "")
+            and re.fullmatch(
+                r"(?:e )?(?:no )?(?:dia )?\d{1,2}(?:/\d{1,2}(?:/\d{4})?)?"
+                r"(?: (?:as )?\d{1,2}(?::\d{2}|\s*h)?)?[?!. ]*", _normalize(text)
+            )
+            and _visit_date_for_request(text) is not None
+        )
 
     normalized = _normalize(text)
     if not normalized or _is_visit_unavailability_message(text):

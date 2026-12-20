@@ -162,3 +162,23 @@ async def test_recess_notice_persists(tmp_path, monkeypatch):
         incoming = IncomingMessage(event_id=str(i), message_id=str(i), phone=phone, kind="text", text="Oi")
         await processor._send_customer(incoming, "Olá!")
         assert (RECESS_NOTICE in zapi.text_calls[-1]["message"]) == (i == 1)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("question", "expected", "handoff"), [
+    ("E dia 05/01 às 14h?", "05/01/2027", True),
+    ("82520-060", "taxa e o prazo", True),
+    ("Então quero por motoboy", "Pix", False),
+    ("Posso retirar dia 05/01?", "05/01/2027", False),
+])
+async def test_switch_from_closed_visit(tmp_path, monkeypatch, question, expected, handoff):
+    monkeypatch.setattr(agent_module, "_store_now", lambda: datetime(2026, 12, 23, 10))
+    agent = build_agent(tmp_path)
+    first = await agent.respond("Posso ir aí dia 29?")
+    history = [
+        {"role": "user", "content": "Posso ir aí dia 29?"},
+        {"role": "assistant", "content": first.reply},
+    ]
+    decision = await agent.respond(question, history=history)
+    assert expected in decision.reply
+    assert decision.handoff is handoff
