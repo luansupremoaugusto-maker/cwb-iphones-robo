@@ -196,7 +196,8 @@ def format_installment_result(result: dict[str, Any]) -> str:
         f"(total {format_brl(float(row['valor_total_brl']))})"
     )
     lines.append("")
-    lines.append("Valores calculados para pagamento no cartão de crédito.")
+    lines.append("Valores calculados para pagamento no cartão de crédito. "
+                 "Parcelamento somente presencialmente no escritório. Para entregas, aceitamos somente Pix antecipado.")
     return "\n".join(lines)
 
 
@@ -218,5 +219,6 @@ def format_installment_table(
             f"(total {format_brl(float(row['valor_total_brl']))})"
         )
     lines.append("")
-    lines.append("Valores calculados para pagamento no cartão de crédito.")
+    lines.append("Valores calculados para pagamento no cartão de crédito. "
+                 "Parcelamento somente presencialmente no escritório. Para entregas, aceitamos somente Pix antecipado.")
     return "\n".join(lines)

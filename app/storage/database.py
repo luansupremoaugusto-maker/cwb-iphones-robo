@@ -1648,6 +1648,21 @@ class Repository:
                 conversation.updated_at = utc_now()
             session.commit()
 
+    def sent_notice(self, phone: str, notice: str) -> bool:
+        with Session(self.engine) as session:
+            conversation = self._find_conversation(session, phone)
+            if conversation is None:
+                return False
+            phones = self._phone_values_for_conversation(session, conversation.phone)
+            return session.scalar(
+                select(MessageRecord.id).join(ConversationRecord).where(
+                    ConversationRecord.phone.in_(phones),
+                    MessageRecord.direction == "outbound",
+                    MessageRecord.raw["notice"].as_string() == notice,
+                    MessageRecord.raw["suppressed"].as_boolean().is_(False),
+                ).limit(1)
+            ) is not None
+
     def recent_messages(
         self,
         phone: str,

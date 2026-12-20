@@ -406,7 +406,8 @@ async def test_same_day_pickup_after_installment_quote(
         ),
     ],
 )
-async def test_pickup_schedule_respects_store_closing_hours(tmp_path, text, expected):
+async def test_pickup_schedule_respects_store_closing_hours(tmp_path, text, expected, monkeypatch):
+    monkeypatch.setattr("app.agent._store_now", lambda: datetime(2026, 11, 20, 10))
     decision = await build_agent(tmp_path).respond(text)
 
     assert decision.handoff is False
@@ -560,7 +561,8 @@ async def test_delivery_fee_for_address_handoffs_instead_of_installment_rate_tab
 
     assert decision.handoff is True
     assert decision.reply == (
-        "Vou encaminhar sua mensagem para um atendente confirmar a taxa e o prazo de entrega."
+        "Vou encaminhar sua mensagem para um atendente confirmar a taxa e o prazo de entrega. "
+        "Para entregas, aceitamos somente Pix antecipado."
     )
     assert decision.handoff_reason == "Taxa e prazo de entrega precisam ser cotados com um atendente"
     assert "parcelamento" not in decision.reply.lower()

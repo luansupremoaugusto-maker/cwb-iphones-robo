@@ -28,6 +28,9 @@ class _RepositoryStub:
     def audit(self, event, phone, details):
         self.audits.append({"event": event, "phone": phone, "details": details})
 
+    def sent_notice(self, phone, prefix):
+        return False
+
     def outbound_message_exists(self, *args, **kwargs):
         return False
 

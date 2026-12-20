@@ -334,7 +334,19 @@ def _is_payment_link_request(text: str) -> bool:
     normalized = _normalize(text)
     if not normalized:
         return False
+    if re.fullmatch(
+        r"(?:(?:voce|voces) )?(?:envia[m]?|manda[m]?) (?:o |um )?link[?!. ]*", normalized
+    ):
+        return True
     phrases = (
+        "link pra pagar",
+        "link para pagar",
+        "link pra pagamento",
+        "cartao de longe",
+        "parcelamento a distancia",
+        "parcelar a distancia",
+        "cartao a distancia",
+        "parcelado a distancia",
         "link de pagamento",
         "link para pagamento",
         "link do pagamento",
