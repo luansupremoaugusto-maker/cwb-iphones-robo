@@ -256,6 +256,16 @@ def _try_current_day_information(self, text: str) -> AgentDecision | None:
             reply=_tomorrow_store_reply(self.faq, include_physical_store=False),
             confidence="high",
         )
+    if re.fullmatch(
+        r"(?:(?:voces|a loja|o escritorio) )?(?:abrem?|atendem?|funciona[m]?) "
+        r"(?:(?:no|em) )?(?:dia )?0?4/0?1(?:/2027)?[?!. ]*", _normalize(text),
+    ):
+        requested = _visit_date_for_request(text)
+        if requested and requested.date() == OFFICE_RETURN:
+            return AgentDecision(
+                reply="Sim, em 04/01/2027 atendemos presencialmente das 09:00 às 18:00, com horário marcado.",
+                confidence="high",
+            )
     closed_day = _special_closure_for_store_request(text)
     if closed_day is not None:
         return AgentDecision(

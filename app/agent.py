@@ -3078,7 +3078,8 @@ class AgentService:
                 confidence="high",
             )
         if recess and not image_description and re.fullmatch(
-            r"(?:quando (?:voces )?(?:voltam|retornam|reabrem)|(?:voces )?(?:estao )?em recesso|"
+            r"(?:quando (?:voces )?(?:voltam?|retornam?|reabrem?)(?: o atendimento presencial)?|"
+            r"(?:voces )?(?:estao )?em recesso|"
             r"(?:queria|quero|posso) ver (?:o )?aparelho pessoalmente)[?!. ]*",
             _normalize(text),
         ):

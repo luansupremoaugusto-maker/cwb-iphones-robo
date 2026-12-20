@@ -297,7 +297,7 @@ def _is_delivery_payment_question(
     has_payment_context = bool(
         re.search(
             r"\b(?:pagamento|pagar|pago|parcelad\w*|parcelamento|pix|dinheiro|"
-            r"debito|credito|cartao|maquininha|\d{1,2}x)\b",
+            r"debito|credito|cartao|maquininha|\d{1,2}\s*x)\b",
             normalized,
         )
     )
@@ -1262,6 +1262,8 @@ def _visit_date_in_clause(normalized: str, current: datetime) -> datetime | None
         day = int(numeric_date.group("day"))
         month = int(numeric_date.group("month"))
         explicit_year = numeric_date.group("year")
+        if not explicit_year and current.date() in _SPECIAL_CLOSURE_DATES and month == 12 and day >= 22:
+            return current.replace(year=RECESS_START.year, month=12, day=day)
         years = [int(explicit_year)] if explicit_year else range(current.year, current.year + 5)
         for year in years:
             try:

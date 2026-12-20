@@ -121,6 +121,11 @@ async def test_recess_every_day(tmp_path, monkeypatch, day):
     ("Quero registrar meu interesse", "sem reserva", True),
     ("Quero comprar agora", "motoboy", False),
     ("Quando vocês voltam?", "04/01/2027", False),
+    ("Quando volta o atendimento presencial?", "04/01/2027", False),
+    ("Vocês abrem no dia 04/01?", "09:00 às 18:00", False),
+    ("Posso ir aí dia 22/12?", "22/12/2026", False),
+    ("Pode me mandar o link pra pagar?", "Não aceitamos mais link", False),
+    ("Faz entrega em 12x?", "somente presencialmente", False),
 ])
 async def test_recess_sales(tmp_path, monkeypatch, question, expected, handoff):
     monkeypatch.setattr(agent_module, "_store_now", lambda: datetime(2026, 12, 23, 10))
