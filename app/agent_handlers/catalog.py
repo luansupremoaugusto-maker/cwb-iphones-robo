@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from types import SimpleNamespace
 
 from app.adapters.catalog_cache import _capacity_key as _stock_capacity_key
 from app.agent import (
@@ -108,6 +109,95 @@ from app.agent import (
     simulate_installment,
     simulate_installment_with_entry,
 )
+
+async def _accepted_iphone_alternatives(
+    self, text: str, history: list[dict[str, str]] | None
+) -> AgentDecision | None:
+    turns = list(history or [])
+    if turns and turns[-1].get("role") == "user" and _normalize(
+        turns[-1].get("content", "")
+    ) == _normalize(text):
+        turns.pop()
+    if not turns or turns[-1].get("role") != "assistant":
+        return None
+    offer = _normalize(turns.pop().get("content", ""))
+    if not re.search(
+        r"\b(?:quer que eu|posso) (?:veja|ver|buscar|consultar|verificar) "
+        r"(?:alternativas(?: de modelos)?|outros modelos)\s*[?!.]*$", offer
+    ):
+        return None
+    # Stop at the active model so a previous purchase cannot supply filters.
+    messages = []
+    for turn in reversed(turns[-12:]):
+        if turn.get("role") != "user":
+            continue
+        message = turn.get("content", "")
+        messages.append(message)
+        if _requested_iphone_model_keys(message):
+            break
+    request = "\n".join(reversed(messages))
+    context = _normalize(f"{request} {offer}")
+    models = _requested_iphone_model_keys(context)
+    if not models or not re.search(r"\biphone\b", context):
+        return None
+
+    try:
+        stock = await self.cache.list_available_products()
+    except Exception:
+        return AgentDecision(
+            reply="Não consegui consultar o estoque agora. Pode tentar novamente em instantes?",
+            confidence="medium",
+        )
+    budget = _extract_latest_budget_limit(request)
+    capacities = next(
+        (keys for msg in messages if (keys := _requested_capacity_keys(msg))),
+        _requested_capacity_keys(offer),
+    )
+    battery = _requested_battery_health(context)
+    colors = _requested_catalog_colors(request, []) or _requested_catalog_colors(offer, [])
+    sealed = _has_sealed_reference(context)
+    used = _has_seminovo_reference(context)
+    groups = {}
+    for group in ("seminovos", "lacrados_pronta_entrega", "lacrados"):
+        if sealed != used and (group == "seminovos") != used:
+            continue
+        if group == "lacrados" and _is_pronta_entrega_only_request(context):
+            continue
+        options = []
+        for entry in stock.get(group) or []:
+            name = entry.get("nome", "")
+            if _catalog_family(name) != "iphone" or _model_key(name) in models:
+                continue
+            if capacities and _capacity_key(entry.get("capacidade")) not in capacities:
+                continue
+            if battery is not None and entry.get("saude_bateria") != battery:
+                continue
+            if budget is not None:
+                prices = [price for price in entry.get("precos_brl") or [] if price <= budget]
+                if not prices:
+                    continue
+                entry = {**entry, "precos_brl": prices}
+            if colors:
+                palette = entry.get("cores") or [entry.get("cor") or ""]
+                matches = [
+                    color for color in palette
+                    if _item_matches_catalog_colors(SimpleNamespace(color=color), colors)
+                ]
+                if not matches:
+                    continue
+                entry = {**entry, "cor": ", ".join(matches), "cores": matches}
+            options.append(entry)
+        groups[group] = options
+    if not any(groups.values()):
+        return AgentDecision(
+            reply="Não encontrei outros iPhones disponíveis com essas características.",
+            confidence="high",
+        )
+    return AgentDecision(
+        reply=_format_available_products(groups, heading="📱 Alternativas de iPhone disponíveis:"),
+        confidence="high",
+    )
+
 
 async def _try_available_products(self, text: str) -> AgentDecision | None:
     variant_list_request = _is_variant_catalog_list_request(text)
