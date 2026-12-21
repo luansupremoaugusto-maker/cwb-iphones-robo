@@ -6341,3 +6341,37 @@ async def test_owned_phone_difference_with_accessories(tmp_path):
     )
     assert "cabo" in accessories.reply.lower()
     assert TRADE_IN_FORM not in accessories.reply
+
+@pytest.mark.asyncio
+async def test_buyback_inverted_price_after_upgrade_question(tmp_path):
+    settings = Settings(openai_api_key=None, faq_path=str(tmp_path / "faq.yaml"))
+    service = AgentService(
+        InventoryCache(object(), settings, cache_path=tmp_path / "inventory.json"),
+        FAQStore(settings.faq_file), settings, offline=True,
+    )
+    first = "Ola. Queria ver se vcs apegam iPhone na compra de um\nNovo"
+    second = "e vocês pagam quanto no 15 128gb saude da bateria 79%"
+    history = [{"role": "assistant", "content": "Como podemos ajudar?"}]
+    for message, context in [
+        (second, []),
+        (first, history),
+        (second, history + [
+            {"role": "user", "content": first},
+            {"role": "assistant", "content": "📋 Lista completa de produtos disponíveis: iPhone 16"},
+        ]),
+        (second, history + [
+            {"role": "user", "content": first},
+            {"role": "assistant", "content": TRADE_IN_FORM},
+        ]),
+        (first + "\n" + second, history),
+    ]:
+        decision = await service.respond(message, history=context)
+        assert decision.reply == TRADE_IN_FORM, message
+        assert not decision.handoff
+        assert not decision.product_references and not decision.image_urls
+
+
+def test_buyback_price_excludes_purchase_and_parts():
+    assert is_trade_in_request("Vcs pagam quanto no 14 Pro 256 GB?")
+    assert not is_trade_in_request("Quanto pago no 15 128GB novo?")
+    assert not is_trade_in_request("Vocês pagam quanto na bateria do iPhone 15?")

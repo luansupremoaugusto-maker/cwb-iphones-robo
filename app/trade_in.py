@@ -91,7 +91,8 @@ def _normalize(value: str | None) -> str:
     plain = "".join(
         char for char in unicodedata.normalize("NFKD", value or "") if not unicodedata.combining(char)
     )
-    return re.sub(r"\s+", " ", plain).strip().lower()
+    normalized = re.sub(r"\s+", " ", plain).strip().lower()
+    return re.sub(r"\bapegam(?= (?:meu |um |o )?iphones?\b)", "pegam", normalized)
 
 
 _APPLE_PRODUCT_RE = re.compile(
@@ -230,6 +231,8 @@ _EXPLICIT_PART_ONLY_OFFER_RE = re.compile(
     re.IGNORECASE,
 )
 _PRICE_BUYBACK_RE = re.compile(
+    r"\b(?:voce|voces|vcs|a\s+loja)\s+(?:paga|pagam|pagaria|pagariam)\s+"
+    r"quanto\s+(?:em|no|na|num|numa|pelo|pela|por)\b|"
     r"\b(?:quantos?|qual\s+(?:o\s+)?valor)\s+(?:voce|voces|vcs|a\s+loja)\s+"
     r"(?:estao\s+)?(?:pagando|paga|pagam|pagaria|pagariam)\s+"
     r"(?:em|no|na|num|numa|pelo|pela|por)\b"
@@ -1543,8 +1546,14 @@ def _is_owned_iphone_buyback_price_request(text: str) -> bool:
         return False
     offer = text[price_request.end() :].lstrip()
     return bool(
-        offer.startswith("meu ")
-        and _OWNED_BARE_IPHONE_VARIANT_RE.match(offer)
+        (
+            (offer.startswith("meu ") and _OWNED_BARE_IPHONE_VARIANT_RE.match(offer))
+            or re.match(
+                r"(?:(?:meu|um|o)\s+)?(?:iphone\s*)?(?:[6-9]|1\d)\s+"
+                r"(?:(?:pro(?:\s+max)?|plus|mini|e|se)\s+)?\d+\s*(?:gb|tb)\b",
+                offer,
+            )
+        )
         and not _NON_APPLE_RE.search(text)
         and not _NEGATION_RE.search(text)
         and not _EXPLICIT_PART_ONLY_OFFER_RE.search(text)
