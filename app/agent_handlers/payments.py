@@ -1499,7 +1499,7 @@ async def _try_entry_installment(
     request_text = text
     reply_amount = None
     if _is_entry_amount_reply(text, history):
-        reply_amount = _parse_entry_amount(re.sub(r"^r\$\s*", "", _normalize(text).rstrip(".!")))
+        reply_amount = _parse_entry_amount(re.sub(r"^r\$\s*", "", _normalize(text).rstrip(".!").removesuffix(" de entrada")))
         request_text = "Simular entrada e parcelar o restante"
     # Resume an entry request left pending by the rate-only reply.
     if (
