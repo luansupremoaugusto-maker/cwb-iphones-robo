@@ -371,3 +371,57 @@ async def test_same_entry_correction_respects_newer_cancellation(
     assert "R$ 3.500,00" in decision.reply
     assert ("R$ 1.000,00" in decision.reply) == keep_entry
     assert any(line.startswith("18x de ") for line in decision.reply.splitlines())
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("product", ["iPhone 15 256 GB preto", "iPhone 14", "iPhone 15 128 GB preto", None])
+async def test_switch_uses_only_confirmed_target(tmp_path, monkeypatch, product):
+    service, calls = _stocked_agent(tmp_path, monkeypatch, TurnInterpretation(
+        intents=["catalog"], catalog_product=product, confidence="high",
+    ))
+    decision = await service.respond("Esquece o 14, quero o 15 256 GB preto")
+    assert len(calls) == 1
+    if product == "iPhone 15 256 GB preto":
+        assert decision.product_references == ["15-preto-256"]
+        assert "3.500" in decision.reply
+    else:
+        assert not decision.product_references
+        assert "confirmar" in decision.reply
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("confidence", ["high", "low"])
+async def test_relative_catalog_selection_refreshes_price(tmp_path, monkeypatch, confidence):
+    service, calls = _stocked_agent(tmp_path, monkeypatch, TurnInterpretation(
+        intents=["catalog"], catalog_product="iPhone 15 azul 128 GB seminovo", confidence=confidence,
+    ))
+    history = [{"role": "assistant", "content": (
+        "• iPhone 15 — Preto — 256 GB — Seminovo — R$ 3.500,00\n"
+        "• iPhone 15 — Azul — 128 GB — Seminovo — R$ 2.900,00"
+    )}]
+    decision = await service.respond("Quanto fica o segundo da lista?", history)
+    assert len(calls) == 1
+    assert "2.900" not in decision.reply
+    if confidence == "high":
+        assert decision.product_references == ["15-azul-128"]
+        assert "3.200" in decision.reply
+    else:
+        assert not decision.product_references
+        assert "confirmar" in decision.reply
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("product,expected", [
+    ("iPhone 15 256 GB preto seminovo", ["15-preto-256"]),
+    ("iPhone 15 128 GB preto seminovo", []),
+])
+async def test_indirect_reference_requires_a_listed_variant(tmp_path, monkeypatch, product, expected):
+    service, calls = _stocked_agent(tmp_path, monkeypatch, TurnInterpretation(
+        intents=["catalog"], catalog_product=product, confidence="high",
+    ))
+    history = [{"role": "assistant", "content": (
+        "• iPhone 15 — Preto — 256 GB — Seminovo — R$ 3.500,00\n"
+        "• iPhone 15 — Azul — 128 GB — Seminovo — R$ 2.900,00"
+    )}]
+    decision = await service.respond("Quanto fica aquele que veio antes do azul?", history)
+    assert len(calls) == 1
+    assert decision.product_references == expected
