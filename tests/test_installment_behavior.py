@@ -3060,3 +3060,43 @@ async def test_installment_count_after_unavailable_model_list(tmp_path, suffix):
     assert [s.split("x de")[0] for s in decision.reply.splitlines() if "x de R$" in s] == [
         str(i) for i in range(1, 19)
     ]
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("request_text", ["Faça uma simulação de 12 x", "Simula em 12x", "Simula em 12 vezes"])
+async def test_spaced_simulation_after_payment_methods(tmp_path, request_text):
+    cache, settings = build_cache(tmp_path)
+    cache.items = [
+        InventoryItem(
+            external_id=product_id, name=name, category="Celular", capacity=capacity,
+            color=color, condition="seminovo", availability="Disponível", quantity=1,
+            price_brl=price, battery_health=battery, source="mercado_phone",
+            search_text=f"{name} {color} {capacity} seminovo",
+        )
+        for product_id, name, capacity, color, price, battery in [
+            ("max", "IPHONE 16 PRO MAX", "256 GB", "Titânio Deserto", 4900, 89),
+            ("base", "IPHONE 16", "128 GB", "Preto", 4140, 93),
+        ]
+    ]
+    agent = AgentService(cache, FAQStore(settings.faq_file), settings, offline=True)
+    history = []
+
+    async def turn(text):
+        decision = await agent.respond(text, history=history[-12:])
+        history.extend([
+            {"role": "user", "content": text},
+            {"role": "assistant", "content": decision.reply},
+        ])
+        return decision
+
+    await turn(
+        "Bom dia, tudo bem?\nQual valor do iPhone 16 pro 256gb\nE qual a saúde da bateria dele?"
+    )
+    await turn("E o 16 pro max ?")
+    await turn("E no cartão quais as formas de pagamento ?")
+    decision = await turn(request_text)
+    assert not decision.handoff and not decision.image_urls
+    assert "16 PRO MAX" in decision.reply.upper()
+    assert "256" in decision.reply and "4.900,00" in decision.reply
+    assert "4.140,00" not in decision.reply
+    for count in range(1, 19):
+        assert f"\n{count}x de R$" in decision.reply
