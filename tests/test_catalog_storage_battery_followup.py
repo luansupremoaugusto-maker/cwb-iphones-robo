@@ -100,3 +100,42 @@ async def test_storage_and_battery_preferences_follow_product_image(
     assert "6.160,00" not in broadened.reply
     assert "5.650,00" not in broadened.reply
     assert "4.400,00" not in broadened.reply
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ack,filters", [("Sim", ""), ("Pode sim", " seminovo preto 128GB")])
+async def test_accepted_alternatives_after_store_question(tmp_path, ack, filters):
+    agent = build_agent(tmp_path)
+    agent.cache.items = [
+        stock_item("15", "iPhone 15", "128GB", 95, 3200),
+        stock_item("16", "iPhone 16", "256GB", 96, 4200),
+        stock_item("ipad", "iPad 10", "128GB", 98, 2000),
+    ]
+    history = [
+        {"role": "user", "content": "Tem loja física em Curitiba?"},
+        {"role": "assistant", "content": (
+            "Sim, temos loja física. Podemos marcar uma visita em um dia de atendimento. "
+            "Qual dia e horário ficam melhores para você?"
+        )},
+        {"role": "user", "content": f"Tá quanto o iPhone 14{filters}?"},
+        {"role": "assistant", "content": (
+            "Não encontrei o iPhone 14 disponível no momento. "
+            "Quer que eu veja alternativas de modelos?"
+        )},
+    ]
+    if filters:
+        history.append({"role": "user", "content": ack})
+    decision = await agent.respond(ack, history=history)
+    assert "iPhone 15" in decision.reply and "3.200,00" in decision.reply
+    assert ("iPhone 16" in decision.reply) == (not filters)
+    assert ("por encomenda" in decision.reply) == (not filters)
+    assert "iPad" not in decision.reply and "Endereço" not in decision.reply
+    assert not decision.handoff and not decision.product_references
+
+    history = history[:4] + [
+        {"role": "user", "content": "Tem loja física em Curitiba?"},
+        history[1],
+    ]
+    visit = await agent.respond("Sim", history=history)
+    assert "iPhone 15" not in visit.reply
+    assert "loja" in visit.reply.lower() or "horário" in visit.reply.lower()

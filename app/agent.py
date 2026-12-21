@@ -4242,6 +4242,13 @@ class AgentService:
         if payment_methods_decision is not None:
             return protect_customer_decision(payment_methods_decision)
 
+        if _CATALOG_ALTERNATIVE_SEARCH_ACK_RE.fullmatch(_normalize(text)):
+            from app.agent_handlers.catalog import _accepted_iphone_alternatives
+
+            alternatives = await _accepted_iphone_alternatives(self, text, history)
+            if alternatives is not None:
+                return protect_customer_decision(alternatives)
+
         delivery_pickup_decision = self._try_delivery_or_pickup(text, history)
         if delivery_pickup_decision is not None:
             clauses = re.split(

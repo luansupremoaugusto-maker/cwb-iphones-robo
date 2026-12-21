@@ -109,6 +109,77 @@ from app.agent import (
     simulate_installment_with_entry,
 )
 
+async def _accepted_iphone_alternatives(
+    self, text: str, history: list[dict[str, str]] | None
+) -> AgentDecision | None:
+    turns = list(history or [])
+    if turns and turns[-1].get("role") == "user" and _normalize(
+        turns[-1].get("content", "")
+    ) == _normalize(text):
+        turns.pop()
+    if not turns or turns[-1].get("role") != "assistant":
+        return None
+    offer = _normalize(turns.pop().get("content", ""))
+    if not re.search(
+        r"\b(?:quer que eu|posso) (?:veja|ver|buscar|consultar|verificar) "
+        r"(?:alternativas(?: de modelos)?|outros modelos)\s*[?!.]*$", offer
+    ):
+        return None
+    request = turns[-1].get("content", "") if turns and turns[-1].get("role") == "user" else ""
+    context = _normalize(f"{request} {offer}")
+    models = _requested_iphone_model_keys(context)
+    if not models or not re.search(r"\biphone\b", context):
+        return None
+
+    try:
+        stock = await self.cache.list_available_products()
+    except Exception:
+        return AgentDecision(
+            reply="Não consegui consultar o estoque agora. Pode tentar novamente em instantes?",
+            confidence="medium",
+        )
+    capacities = _requested_capacity_keys(context)
+    battery = _requested_battery_health(context)
+    colors = _requested_catalog_colors(request, []) or _requested_catalog_colors(offer, [])
+    sealed = _has_sealed_reference(context)
+    used = _has_seminovo_reference(context)
+    groups = {}
+    for group in ("seminovos", "lacrados_pronta_entrega", "lacrados"):
+        if sealed != used and (group == "seminovos") != used:
+            continue
+        if group == "lacrados" and _is_pronta_entrega_only_request(context):
+            continue
+        options = []
+        for entry in stock.get(group) or []:
+            name = entry.get("nome", "")
+            if _catalog_family(name) != "iphone" or _model_key(name) in models:
+                continue
+            if capacities and _capacity_key(entry.get("capacidade")) not in capacities:
+                continue
+            if battery is not None and entry.get("saude_bateria") != battery:
+                continue
+            if colors:
+                palette = entry.get("cores") or [entry.get("cor") or ""]
+                matches = [
+                    color for color in palette
+                    if any(re.search(rf"\b{re.escape(value)}\b", _normalize(color)) for value in colors)
+                ]
+                if not matches:
+                    continue
+                entry = {**entry, "cor": ", ".join(matches), "cores": matches}
+            options.append(entry)
+        groups[group] = options
+    if not any(groups.values()):
+        return AgentDecision(
+            reply="Não encontrei outros iPhones disponíveis com essas características.",
+            confidence="high",
+        )
+    return AgentDecision(
+        reply=_format_available_products(groups, heading="📱 Alternativas de iPhone disponíveis:"),
+        confidence="high",
+    )
+
+
 async def _try_available_products(self, text: str) -> AgentDecision | None:
     variant_list_request = _is_variant_catalog_list_request(text)
     generic_iphone_list = _is_generic_iphone_list_request(text)
