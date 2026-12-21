@@ -22,6 +22,7 @@ from app.installments import (
     simulate_installment_table,
     simulate_installment_table_with_entry,
 )
+from app.llm_usage import economy_mode
 from app.schemas import AgentDecision
 from app.trade_in import is_trade_in_request, trade_in_em_andamento
 
@@ -97,6 +98,27 @@ def requested_actions(text: str) -> ActionScope | None:
     if re.search(r"\b(?:quanto (?:fica|sai|da)|como (?:fica|sai|seria)|dividir|no cartao)\b", current):
         allowed.update(("catalog", "installments"))
     return ActionScope(actions, allowed) if allowed else None
+
+
+def contextual_payment(text: str) -> ActionScope | None:
+    from app.agent import _extract_entry_amount
+    from app.agent_handlers.payments import _is_half_pix_installment_request
+
+    current = _normalize(text)
+    if "pix" not in current or not re.search(r"\b(?:resto|restante|saldo|metade|entrada)\b", current):
+        return None
+    if not (_is_half_pix_installment_request(text) or _extract_entry_amount(text) is not None):
+        return None
+    if not re.search(r"\b(?:cartao|parcel\w*)\b", current) or re.search(
+        r"\b(?:debito|senff|boleto|link|mensal)\b", current
+    ):
+        return None
+    scope = requested_actions(re.sub(r"\b(?:pix|metade)\b", "", current))
+    if not scope:
+        scope = requested_actions(re.sub(r"\b(?:pix|metade)\b", "", current) + " simular")
+    if scope:
+        return ActionScope(scope.required | {"installments"}, scope.allowed | {"installments"})
+    return None
 
 
 def matches_selection(text: str, state: BuyingContext, number: int) -> bool:
@@ -179,6 +201,9 @@ async def execute_plan(
     ):
         return clarify()
     label = state.offers[plan.offer_number - 1]
+    from app.agent_handlers.payments import _is_half_pix_installment_request
+
+    half_pix = service.settings.context_payments_enabled and _is_half_pix_installment_request(text)
     entry = _extract_entry_amount(text)
     current = _normalize(text)
     if "installments" in plan.actions:
@@ -186,6 +211,7 @@ async def execute_plan(
             entry = state.entry
         if (
             entry is None
+            and not half_pix
             and re.search(r"\b(?:entrada|sinal)\b", current)
             and not re.search(r"\bsem (?:dar )?(?:entrada|sinal)\b", current)
         ):
@@ -213,6 +239,8 @@ async def execute_plan(
         return AgentDecision(
             reply=f"Não consegui confirmar essa opção no estoque agora: {label}. Quer ver outras opções?"
         )
+    if half_pix and entry is None:
+        entry = round(item.price_brl / 2, 2)
     if stock.handoff:
         return stock
     parts = []
@@ -259,6 +287,8 @@ async def plan_followup(service, text, history) -> AgentDecision | None:
     if leaves_iphone_catalog(text):
         return None
     actions = requested_actions(text)
+    if service.settings.context_payments_enabled:
+        actions = contextual_payment(text) or actions
     if not actions:
         return None
     from app.agent import _extract_budget_limit
@@ -269,6 +299,8 @@ async def plan_followup(service, text, history) -> AgentDecision | None:
     if not state.offers:
         return None
     effort = "medium" if len(actions.allowed) > 1 or len(state.offers) > 2 else "low"
+    if economy_mode():
+        effort = "low"
     agent = service.turn_interpreter.clone(
         instructions=INSTRUCTIONS,
         output_type=OfferPlan,

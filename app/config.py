@@ -55,6 +55,15 @@ class Settings(BaseSettings):
     openai_model: str = "gpt-6-luna"
     openai_reasoning_effort: Literal["none", "low", "medium", "high", "xhigh", "max"] = "medium"
     offer_planning_enabled: bool = True
+    service_planning_enabled: bool = True
+    direct_execution_enabled: bool = True
+    trade_profile_enabled: bool = True
+    structured_images_enabled: bool = True
+    context_payments_enabled: bool = True
+    policy_planning_enabled: bool = True
+    sales_advice_enabled: bool = True
+    adaptive_usage_enabled: bool = True
+    conversation_soft_tokens: int = Field(default=12000, ge=1)
     openai_transcription_model: str = "gpt-transcribe"
 
     mercado_phone_base_url: str = "https://platform.mercadophone.tech"

@@ -632,6 +632,9 @@ _PAGE_TEMPLATE = """<!doctype html>
       const queueText = (item) => [item.chat_name, item.phone, item.status, item.status_label, item.last_message, item.paused_reason].join(" ").toLocaleLowerCase();
       const auditText = (item) => [item.event_type, item.subject, JSON.stringify(item.detail || {})].join(" ").toLocaleLowerCase();
       const llmStageLabels = {
+        service_plan: "Dúvidas e atendimento",
+        trade_profile: "Ficha de avaliação",
+        sales_advice: "Recomendação comercial",
         turn_interpreter: "Interpretação de contexto",
         offer_plan_low: "Escolha de oferta (baixo)",
         offer_plan_medium: "Escolha de oferta (médio)",

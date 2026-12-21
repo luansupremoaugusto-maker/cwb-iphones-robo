@@ -21,6 +21,7 @@ from app.agent_handlers.route_product_selection import route_product_selection
 from app.agent_handlers.route_purchase import route_purchase
 from app.agent_handlers.route_remaining_requests import route_remaining_requests
 from app.offer_planner import plan_followup
+from app.service_plans import service_plan
 from app.safety import protect_customer_decision
 from app.schemas import AgentDecision, TurnInterpretation
 from app.trade_in import (
@@ -64,7 +65,9 @@ async def route_response(
                     await self._resolve_catalog_choice(text, history, choices)
                 )
             if not quote_correction and not trade_target:
-                planned = await plan_followup(self, text, history)
+                planned = await service_plan(self, text, history)
+                if planned is None:
+                    planned = await plan_followup(self, text, history)
                 if planned is not None:
                     return protect_customer_decision(
                         self._sanitize_image_urls(planned, self._approved_catalog_photo_urls())

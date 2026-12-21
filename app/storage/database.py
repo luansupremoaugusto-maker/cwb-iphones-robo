@@ -35,7 +35,7 @@ from app.config import normalize_phone, phone_variants
 JOB_LEASE_SECONDS = 5 * 60
 LLM_USAGE_RETENTION_DAYS = 400
 LLM_USAGE_STAGES = frozenset(
-    {"turn_interpreter", "offer_plan_low", "offer_plan_medium", "customer_agent", "audio_transcription", "image_analysis"}
+    {"service_plan", "trade_profile", "sales_advice", "turn_interpreter", "offer_plan_low", "offer_plan_medium", "customer_agent", "audio_transcription", "image_analysis"}
 )
 
 
@@ -2138,6 +2138,18 @@ class Repository:
         with Session(self.engine) as session:
             session.add(AuditEventRecord(event_type=event_type, subject=subject, detail=detail or {}))
             session.commit()
+
+    def recent_agent_tokens(self, phone: str, protocol: str | None, since: datetime) -> int:
+        with Session(self.engine) as session:
+            events = session.scalars(
+                select(AuditEventRecord.detail).where(
+                    AuditEventRecord.event_type == "agent_response",
+                    AuditEventRecord.created_at >= since,
+                    AuditEventRecord.subject.in_(phone_variants(phone)),
+                )
+            )
+            return sum(int(event.get("llm_tokens") or 0) for event in events
+                       if event and event.get("protocol") == protocol)
 
     def audit_error_summary(self, hours: int = 24) -> dict[str, Any]:
         since = utc_now() - timedelta(hours=max(1, int(hours)))

@@ -137,3 +137,50 @@ async def test_audio_and_image_use_openai_only_for_transcription_or_description(
     assert usage_events[1]["total_tokens"] == 46
     assert usage_events[1]["cached_input_tokens"] == 4
     assert all("prompt" not in event and "phone" not in event for event in usage_events)
+
+
+@pytest.mark.asyncio
+async def test_one_structured_image_call_with_no_price_or_stock_claims():
+    import json
+    facts = {"category": "anuncio", "brand": "Apple", "model": "iPhone 15",
+             "capacity": "256 GB", "color": "azul", "condition": "seminovo",
+             "battery_percent": 88, "uncertain": False}
+    create = AsyncMock(return_value=SimpleNamespace(output_text=json.dumps(facts)))
+    media = OpenAIMediaService(Settings(), client=SimpleNamespace(responses=SimpleNamespace(create=create)))
+    description = await media.describe_image(b"image", caption="O de 3000 tem?")
+    create.assert_awaited_once()
+    assert create.await_args.kwargs["text"]["format"]["strict"]
+    assert "iPhone 15" in description and "256 GB" in description and "88%" in description
+    assert "3000" not in description
+    create.return_value = SimpleNamespace(output_text=json.dumps({**facts, "model": "R$ 1500"}))
+    assert "incerto" in await media.describe_image(b"image")
+    media.settings.structured_images_enabled = False
+    create.return_value = SimpleNamespace(output_text="modelo antigo")
+    assert await media.describe_image(b"image") == "modelo antigo"
+    assert "text" not in create.await_args.kwargs
+
+
+@pytest.mark.asyncio
+async def test_token_pressure_by_protocol_isolated_across_customers(monkeypatch):
+    from app.llm_usage import record_llm_usage_safely, economy_mode
+    settings = Settings(database_url="sqlite:///:memory:", outbound_mode="disabled", conversation_soft_tokens=100)
+    runtime = build_runtime(settings, offline=True)
+    seen = []
+    async def respond(*args, **kwargs):
+        seen.append(economy_mode())
+        record_llm_usage_safely(None, stage="service_plan", model="mock", status="success",
+                                duration_ms=30, usage={"total_tokens": 102, "requests": 1})
+        return AgentDecision(reply="OK")
+    monkeypatch.setattr(runtime.processor.agent, "respond", respond)
+    try:
+        for index, phone in enumerate(["5541999981111", "5541999982222", "5541999981111"]):
+            await runtime.processor.process_payload(
+                {"messageId": f"budget{index}", "phone": phone, "text": {"message": "Alguma opção?"}}
+            )
+        assert seen == [False, False, True]
+        assert not economy_mode()
+        audit = runtime.repository.list_audit_events(event_type="agent_response")[0]["detail"]
+        assert audit["llm_session_tokens"] == 204
+        assert audit["llm_requests"] == 1 and audit["llm_duration_ms"] == 30
+    finally:
+        await runtime.aclose()

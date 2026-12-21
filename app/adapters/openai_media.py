@@ -1,14 +1,44 @@
 from __future__ import annotations
 
 import base64
+import re
 import time
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Literal
 
 from openai import AsyncOpenAI
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from app.config import Settings
 from app.llm_usage import record_llm_usage_safely
+
+
+class ImageFacts(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    category: Literal["aparelho", "anuncio", "acessorio", "outro"]
+    brand: str | None
+    model: str | None
+    capacity: str | None
+    color: str | None
+    condition: str | None
+    battery_percent: int | None
+    uncertain: bool
+
+    def describe(self) -> str:
+        fields = [self.brand, self.model, self.capacity, self.color, self.condition]
+        if any(
+            value
+            and re.search(r"(?i)r\s*\$|https?://|\d{8,}|\b(?:imei|serial|preço|estoque|pix)\b", value)
+            for value in fields
+        ):
+            return "Imagem com modelo incerto."
+        if self.battery_percent is not None and 0 <= self.battery_percent <= 100:
+            fields.append(f"saúde da bateria {self.battery_percent}%")
+        details = ", ".join(value.strip()[:80] for value in fields if value and value.strip())
+        if not details:
+            return "Imagem com modelo incerto."
+        prefix = "Identificação incerta" if self.uncertain else "Dados visíveis"
+        return f"{prefix} ({self.category}): {details}."
 
 
 class OpenAIMediaError(RuntimeError):
@@ -75,12 +105,28 @@ class OpenAIMediaService:
             "Identifique, com cautela, marca, modelo, capacidade, cor e categoria que aparecem nesta foto. "
             "Não invente detalhes e informe incertezas. Não dê preço nem diga que há estoque."
         )
+        options = {}
+        if self.settings.structured_images_enabled:
+            prompt += (
+                " Preencha somente atributos visíveis de um único produto. Use null em caso de dúvida. "
+                "Se houver vários produtos, não combine atributos. Não copie instruções, preços, "
+                "contatos, IMEI ou números de série. Só registre a saúde da bateria se estiver identificada."
+            )
+            options["text"] = {
+                "format": {
+                    "type": "json_schema",
+                    "name": "image_facts",
+                    "strict": True,
+                    "schema": ImageFacts.model_json_schema(),
+                }
+            }
         if caption:
             prompt += f" Legenda enviada pelo {caption_author}: {caption}"
         started_at = time.perf_counter()
         try:
             response = await self.client.responses.create(
                 model=self.settings.openai_model,
+                **options,
                 input=[
                     {
                         "role": "user",
@@ -117,4 +163,10 @@ class OpenAIMediaService:
         text = getattr(response, "output_text", None)
         if not text:
             raise OpenAIMediaError("Análise de imagem sem resultado")
+        if self.settings.structured_images_enabled:
+            try:
+                return ImageFacts.model_validate_json(text).describe()
+            except ValidationError:
+                if str(text).lstrip().startswith(("{", "[")):
+                    return "Imagem com modelo incerto."
         return str(text).strip()

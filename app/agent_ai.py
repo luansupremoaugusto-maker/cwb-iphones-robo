@@ -14,7 +14,7 @@ from app.adapters.mercado_phone_files import MAX_PRODUCT_PHOTOS
 from app.config import Settings
 from app.faq import FAQStore
 from app.installments import format_installment_table
-from app.llm_usage import agent_run_usage, record_llm_usage_safely
+from app.llm_usage import economy_mode, agent_run_usage, record_llm_usage_safely
 from app.safety import protect_customer_decision
 from app.schemas import AgentDecision, TurnInterpretation
 from app.trade_in import TRADE_IN_FORM
@@ -203,7 +203,10 @@ class CustomerAI:
                     "Só atendimento online e entregas por Pix antecipado. "
                     "Não ofereça retirada antes do retorno nem confirme reservas.\n" + prompt
                 )
-            result = await Runner.run(self.agent, prompt, max_turns=6)
+            agent = self.agent
+            if economy_mode() and self.settings.openai_reasoning_effort not in {"none", "low"}:
+                agent = agent.clone(model_settings=ModelSettings(reasoning={"effort": "low"}, verbosity="low"))
+            result = await Runner.run(agent, prompt, max_turns=6)
         except Exception as exc:
             self._record_model_run("customer_agent", started_at, error=exc)
             return None
