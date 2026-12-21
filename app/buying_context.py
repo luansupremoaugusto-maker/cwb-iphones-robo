@@ -25,7 +25,12 @@ def leaves_iphone_catalog(text: str) -> bool:
 
 def buying_context(history: list[dict[str, str]] | None) -> BuyingContext:
     """No shared mutable state. Prices, stock and URLs never survive a turn."""
-    from app.agent import _extract_budget_limit, _extract_entry_amount, _is_pronta_entrega_only_request
+    from app.agent import (
+        _extract_budget_limit,
+        _extract_entry_amount,
+        _extract_installment_budget,
+        _is_pronta_entrega_only_request,
+    )
 
     offers = ()
     entry = budget = None
@@ -64,7 +69,10 @@ def buying_context(history: list[dict[str, str]] | None) -> BuyingContext:
                 entry = amount
             if "sem limite" in normalized:
                 budget = None
-            elif (limit := _extract_budget_limit(content)) is not None:
+            elif (
+                not _extract_installment_budget(content)
+                and (limit := _extract_budget_limit(content)) is not None
+            ):
                 budget = limit
             if re.search(
                 r"\b(?:pode ser por encomenda|aceito encomenda|nao precisa ser pronta entrega)\b",

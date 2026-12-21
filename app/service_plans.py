@@ -247,10 +247,12 @@ async def sales_advice(service, text, history):
     )
     from app.agent import (
         _extract_budget_limit,
+        _extract_installment_budget,
         _format_product_availability,
         _is_available_item,
         _is_catalog_price_negotiation,
         _is_device_item,
+        _is_installment_budget_options_request,
         _is_made_to_order_sealed_item,
         _requested_capacity_keys,
         _requested_catalog_colors,
@@ -275,6 +277,8 @@ async def sales_advice(service, text, history):
         r"\b(?:desconto|faz por|parcel\w*|entrada|entrega amanha|troca\w*|nao quero|exceto|menos de|a partir|sem ser|defeito|consert\w*|envia\w*|manda\w*|agend\w*)\b",
         current,
     ) or _is_catalog_price_negotiation(text, history):
+        return None
+    if _extract_installment_budget(text) or _is_installment_budget_options_request(text, history):
         return None
     context = buying_context(history)
     budget = _extract_budget_limit(text)
@@ -368,14 +372,19 @@ async def sales_advice(service, text, history):
     if "%" in current and battery is None and not battery_range:
         return AgentDecision(reply="Qual é a saúde mínima da bateria que você procura?")
     ready = bool(no_order) or context.ready_only or "pronta entrega" in current
-    items = await service.cache.search("iPhone", limit=300)
+    items = await service.cache.available_device_items()
     color_filter = {
         _catalog_color_key(color) for color in (_requested_catalog_colors(text, items) or colors)
     }
     eligible = []
     for item in items:
         keys = _requested_iphone_model_keys(item.name)
-        if not keys or not _is_device_item(item) or not _is_available_item(item):
+        if (
+            not keys
+            or "iphone" not in _normalize(item.name)
+            or not _is_device_item(item)
+            or not _is_available_item(item)
+        ):
             continue
         if not item.price_brl or not 0 < item.price_brl <= budget or models and keys != models:
             continue

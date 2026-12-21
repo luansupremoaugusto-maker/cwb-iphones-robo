@@ -813,3 +813,25 @@ async def test_half_pix_as_entry_does_not_ask_for_amount(tmp_path, monkeypatch):
     decision = await service.respond("Simula o segundo com metade no Pix de entrada e metade no cartão", [_OFFERS])
     assert len(calls) == 1
     assert "1.600" in decision.reply and "18x de " in decision.reply
+
+
+@pytest.mark.asyncio
+async def test_monthly_ceiling_bypasses_sales_plan(tmp_path, monkeypatch):
+    service, calls = _service_with_plan(tmp_path, monkeypatch, {
+        "priority": "price", "objection": "none", "needs_clarification": False,
+    })
+    result = await service.respond("Quero um iPhone em 12x de até 350, qual recomenda?")
+    assert not calls
+    assert result.product_references and "12x" in result.reply
+
+
+@pytest.mark.asyncio
+async def test_sales_plan_does_not_fetch_attachments(tmp_path, monkeypatch):
+    service, _ = _service_with_plan(tmp_path, monkeypatch, {
+        "priority": "price", "objection": "none", "needs_clarification": False,
+    })
+    async def unexpected(*args, **kwargs):
+        pytest.fail("Recommendations must not fetch attachments")
+    monkeypatch.setattr(service.cache, "_attach_remote_photos", unexpected)
+    result = await service.respond("Recomenda algum iPhone até 3300?")
+    assert set(result.product_references) == {"15-preto-128", "15-azul-128"}
