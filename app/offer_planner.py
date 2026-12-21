@@ -86,7 +86,10 @@ def requested_actions(text: str) -> ActionScope | None:
         actions.add("photos")
     if re.search(r"\b(?:parcel\w*|simul\w*|entrada|sinal|\d+\s*x)\b", current):
         actions.add("installments")
-    if re.search(r"\b(?:disponivel|estoque|ainda tem|a vista|preco|valor)\b", current):
+    entry_request = re.search(r"\b(?:entrada|sinal|restante|resto|saldo)\b", current)
+    if re.search(r"\b(?:disponivel|estoque|ainda tem|preco|valor)\b", current) or (
+        not entry_request and "a vista" in current
+    ):
         actions.add("catalog")
     # Indirect wording can describe a price, a simulation or both. Let the
     # interpreter decide, without granting permission to send unsolicited photos.
@@ -230,8 +233,14 @@ async def execute_plan(
             )
         if not result or not set(result.product_references).issubset(stock.product_references):
             return clarify()
-        if result.image_urls and not set(result.image_urls).issubset(item.photo_urls):
-            return clarify()
+        if result.image_urls:
+            if result.product_references != [item.external_id]:
+                return clarify()
+            if not set(result.image_urls).issubset(item.photo_urls):
+                # Photo lookup can retry an empty response after the initial stock check.
+                refreshed = await verified_item(service, label, item.external_id, state)
+                if not refreshed or not set(result.image_urls).issubset(refreshed.photo_urls):
+                    return clarify()
         parts.append(result)
     handoff = next((item for item in parts if item.handoff), None)
     return AgentDecision(

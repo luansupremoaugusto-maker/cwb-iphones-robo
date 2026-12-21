@@ -571,3 +571,54 @@ async def test_offer_plan_drops_iphone_after_family_change(tmp_path, monkeypatch
                {"role": "assistant", "content": "Qual modelo?"}]
     assert await plan_followup(service, "Manda fotos do segundo", history) is None
     assert not runs
+
+
+@pytest.mark.asyncio
+async def test_cash_entry_does_not_require_catalog_action(tmp_path, monkeypatch):
+    service, _, _ = _planned_agent(tmp_path, monkeypatch, ["installments"])
+    result = await service.respond("Simula esse segundo com entrada de 1000 à vista", [_OFFERS])
+    assert "R$ 2.200,00" in result.reply and "18x de " in result.reply
+
+
+@pytest.mark.asyncio
+async def test_previous_model_mention_keeps_offer_numbers(tmp_path, monkeypatch):
+    service, _, _ = _planned_agent(tmp_path, monkeypatch, ["photos"])
+    history = [
+        {"role": "assistant", "content": (
+            "• iPhone 14 — Branco — 128 GB — Seminovo — R$ 2.000,00\n"
+            "• iPhone 15 — Azul — 128 GB — Seminovo — R$ 3.200,00\n"
+            "• iPhone 15 — Preto — 256 GB — Seminovo — R$ 3.500,00"
+        )},
+        {"role": "user", "content": "Quero iPhone 15"},
+        {"role": "assistant", "content": "Qual cor?"},
+    ]
+    result = await service.respond("Manda fotos do segundo", history)
+    assert result.product_references == ["15-azul-128"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("approved", [True, False])
+async def test_attachment_retry_checks_same_product(tmp_path, monkeypatch, approved):
+    service, _, _ = _planned_agent(tmp_path, monkeypatch, ["photos"])
+    original = service.cache.get
+    calls = []
+
+    async def get(reference):
+        calls.append(reference)
+        item = await original(reference)
+        if len(calls) == 1 or not approved:
+            return item.model_copy(update={"photo_urls": []})
+        return item
+
+    monkeypatch.setattr(service.cache, "get", get)
+    result = await service.respond("Manda fotos do segundo", [_OFFERS])
+    assert result.image_urls == (["https://photos.example/Azul-128.jpg"] if approved else [])
+    assert set(calls) == {"15-azul-128"}
+
+
+def test_customer_accepts_order_after_ready_only():
+    from app.buying_context import buying_context
+    history = [{"role": "user", "content": "Quero só pronta entrega"}]
+    assert buying_context(history).ready_only
+    history.append({"role": "user", "content": "Pode ser por encomenda, não precisa ser pronta entrega"})
+    assert not buying_context(history).ready_only

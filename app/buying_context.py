@@ -25,7 +25,7 @@ def leaves_iphone_catalog(text: str) -> bool:
 
 def buying_context(history: list[dict[str, str]] | None) -> BuyingContext:
     """No shared mutable state. Prices, stock and URLs never survive a turn."""
-    from app.agent import _extract_budget_limit, _extract_entry_amount
+    from app.agent import _extract_budget_limit, _extract_entry_amount, _is_pronta_entrega_only_request
 
     offers = ()
     entry = budget = None
@@ -66,10 +66,15 @@ def buying_context(history: list[dict[str, str]] | None) -> BuyingContext:
                 budget = None
             elif (limit := _extract_budget_limit(content)) is not None:
                 budget = limit
-            if "pronta entrega" in normalized or "nao quero encomenda" in normalized:
-                ready_only = True
-            elif "pode ser por encomenda" in normalized:
+            if re.search(
+                r"\b(?:pode ser por encomenda|aceito encomenda|nao precisa ser pronta entrega)\b",
+                normalized,
+            ):
                 ready_only = False
+            elif _is_pronta_entrega_only_request(content) or re.search(
+                r"\bnao quero (?:por )?encomenda\b", normalized
+            ):
+                ready_only = True
         elif message.get("role") == "assistant":
             if normalized.strip(" .") in {"foto enviada", "fotos enviadas", "imagem enviada"}:
                 photos_sent = True
