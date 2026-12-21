@@ -109,7 +109,9 @@ def contextual_payment(text: str) -> ActionScope | None:
         return None
     if not (_is_half_pix_installment_request(text) or _extract_entry_amount(text) is not None):
         return None
-    if not re.search(r"\b(?:cartao|parcel\w*)\b", current) or re.search(r"\b(?:debito|senff|boleto|link|mensal)\b", current):
+    if not re.search(r"\b(?:cartao|parcel\w*)\b", current) or re.search(
+        r"\b(?:debito|senff|boleto|link|mensal)\b", current
+    ):
         return None
     scope = requested_actions(re.sub(r"\b(?:pix|metade)\b", "", current))
     if not scope:
@@ -199,6 +201,9 @@ async def execute_plan(
     ):
         return clarify()
     label = state.offers[plan.offer_number - 1]
+    from app.agent_handlers.payments import _is_half_pix_installment_request
+
+    half_pix = service.settings.context_payments_enabled and _is_half_pix_installment_request(text)
     entry = _extract_entry_amount(text)
     current = _normalize(text)
     if "installments" in plan.actions:
@@ -206,6 +211,7 @@ async def execute_plan(
             entry = state.entry
         if (
             entry is None
+            and not half_pix
             and re.search(r"\b(?:entrada|sinal)\b", current)
             and not re.search(r"\bsem (?:dar )?(?:entrada|sinal)\b", current)
         ):
@@ -233,10 +239,8 @@ async def execute_plan(
         return AgentDecision(
             reply=f"Não consegui confirmar essa opção no estoque agora: {label}. Quer ver outras opções?"
         )
-    if service.settings.context_payments_enabled and entry is None:
-        from app.agent_handlers.payments import _is_half_pix_installment_request
-        if _is_half_pix_installment_request(text):
-            entry = round(item.price_brl / 2, 2)
+    if half_pix and entry is None:
+        entry = round(item.price_brl / 2, 2)
     if stock.handoff:
         return stock
     parts = []

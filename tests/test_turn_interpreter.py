@@ -737,3 +737,79 @@ async def test_economy_skips_optional_plans_and_lowers_effort(tmp_path, monkeypa
         result = await service.respond("Manda fotos do segundo e simula em 12x", [_OFFERS])
         assert calls[0][0] == "low" and usage.requests == 1
         assert "18x de " in result.reply
+
+
+@pytest.mark.asyncio
+async def test_budget_reply_keeps_previous_recommendation_constraints(tmp_path, monkeypatch):
+    service, calls = _service_with_plan(tmp_path, monkeypatch, {
+        "priority": "battery", "objection": "none", "needs_clarification": False,
+    })
+    for item, health in zip(service.cache.items, [90, 100, 94]):
+        item.battery_health = health
+    request = "Me indica um iPhone com bateria acima de 90%?"
+    first = await service.respond(request)
+    result = await service.respond("3,3 mil", [
+        {"role": "user", "content": request}, {"role": "assistant", "content": first.reply},
+    ])
+    assert calls == [("SalesPlan", "medium")]
+    assert result.product_references == ["15-azul-128"]
+    assert "94%" in result.reply
+
+
+@pytest.mark.asyncio
+async def test_offer_advice_never_replaces_a_requested_model(tmp_path, monkeypatch):
+    service, _ = _service_with_plan(tmp_path, monkeypatch, {
+        "priority": "price", "objection": "none", "needs_clarification": False,
+    })
+    result = await service.respond("Me recomenda um iPhone 14 até 4000?")
+    assert not result.product_references and "iPhone 15" not in result.reply
+
+
+@pytest.mark.asyncio
+async def test_policy_handoff_and_disabled_paths(tmp_path, monkeypatch):
+    from app.service_plans import service_plan
+    service, calls = _service_with_plan(tmp_path, monkeypatch, {
+        "topics": ["delivery"], "uncertain": True, "needs_human": True,
+    })
+    result = await service.respond("Vocês entregam e emitem nota fiscal?")
+    assert result.handoff
+    service.settings.policy_planning_enabled = False
+    assert await service_plan(service, "Vocês entregam e emitem nota fiscal?", []) is None
+    assert await service_plan(service, "Me indica uma capinha para iPhone até 50?", []) is None
+    service.settings.sales_advice_enabled = False
+    assert await service_plan(service, "Recomenda algum iPhone até 3000?", []) is None
+    assert len(calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_sales_carries_customer_filters_without_using_assistant_alternatives(tmp_path, monkeypatch):
+    service, _ = _service_with_plan(tmp_path, monkeypatch, {
+        "priority": "price", "objection": "none", "needs_clarification": False,
+    })
+    history = [
+        {"role": "user", "content": "Quero um iPhone lacrado de 256 GB até 3500"},
+        _OFFERS,
+    ]
+    decision = await service.respond("Que iPhone você recomenda?", history)
+    assert not decision.product_references
+    history[0]["content"] = "Quero iPhone 15 preto seminovo de 256 GB até 3500"
+    decision = await service.respond("Que iPhone você recomenda?", history)
+    assert decision.product_references == ["15-preto-256"]
+
+
+@pytest.mark.asyncio
+async def test_condition_check_keeps_handoff_with_multiple_faqs(tmp_path, monkeypatch):
+    service, calls = _service_with_plan(tmp_path, monkeypatch, {
+        "topics": ["warranty", "accessories"], "needs_human": False, "uncertain": False,
+    })
+    decision = await service.respond("Tem riscos na tela? Qual a garantia? Acompanha cabo?", [_OFFERS])
+    assert decision.handoff
+    assert not calls
+
+
+@pytest.mark.asyncio
+async def test_half_pix_as_entry_does_not_ask_for_amount(tmp_path, monkeypatch):
+    service, calls, _ = _planned_agent(tmp_path, monkeypatch, ["installments"])
+    decision = await service.respond("Simula o segundo com metade no Pix de entrada e metade no cartão", [_OFFERS])
+    assert len(calls) == 1
+    assert "1.600" in decision.reply and "18x de " in decision.reply

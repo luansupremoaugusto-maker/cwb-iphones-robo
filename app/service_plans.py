@@ -114,7 +114,9 @@ async def collect_profile(service, text, history):
         "Marque conflicting_devices se houver aparelhos diferentes ou contradição não resolvida.",
         {"perguntas": QUESTIONS, "respostas": answers},
     )
-    if not profile or profile.conflicting_devices:
+    if not profile:
+        return AgentDecision(reply="Pode preencher os dados que faltam na ficha de avaliação?")
+    if profile.conflicting_devices:
         return AgentDecision(reply="Pode confirmar os dados de um único aparelho na ficha de avaliação?")
     known = set()
     for evidence in profile.answers:
@@ -178,15 +180,15 @@ async def policy_questions(service, text, history):
         "retirada. Se for negociação, prazo, frete específico ou pós-venda, marque needs_human.",
         {"mensagem": text, "assuntos_possiveis": sorted(cues)},
     )
-    if not plan or plan.uncertain or set(plan.topics) != cues:
-        return AgentDecision(
-            reply="Pode me confirmar qual é a sua dúvida sobre o atendimento?", confidence="medium"
-        )
-    if plan.needs_human:
+    if plan and plan.needs_human:
         return AgentDecision(
             reply="Vou encaminhar sua dúvida para um atendente confirmar.",
             handoff=True,
             handoff_reason="Confirmação de condições de atendimento",
+        )
+    if not plan or plan.uncertain or set(plan.topics) != cues:
+        return AgentDecision(
+            reply="Pode me confirmar qual é a sua dúvida sobre o atendimento?", confidence="medium"
         )
     replies = []
     visit = None
@@ -209,6 +211,22 @@ async def policy_questions(service, text, history):
     return (visit or AgentDecision(reply=replies[0])).model_copy(
         update={"reply": "\n\n".join(dict.fromkeys(replies))}
     )
+
+
+BUDGET_PROMPT = "Qual valor máximo você quer considerar? Assim consigo filtrar as opções em estoque."
+
+
+def resume_budget(text, history):
+    if not history or len(history) < 2 or history[-1].get("role") != "assistant":
+        return text
+    if history[-1].get("content") != BUDGET_PROMPT or history[-2].get("role") != "user":
+        return text
+    amount = re.fullmatch(
+        r"(?:ate )?(?:r\$\s*)?(\d+(?:[.,]\d+)?(?:\s*(?:mil|k))?)(?: reais)?[.!]?", _normalize(text)
+    )
+    if not amount:
+        return text
+    return history[-2]["content"] + " até " + amount[1]
 
 
 class SalesPlan(BaseModel):
@@ -241,7 +259,13 @@ async def sales_advice(service, text, history):
     from app.buying_context import buying_context
     from app.installments import format_brl
 
+    text = resume_budget(text, history)
     current = _normalize(text)
+    if re.search(
+        r"\b(?:capinhas?|peliculas?|acessorios?|carregador|fonte|cabo|pecas?|tela quebrada|pra cima|para cima|devolucao|problema|assistencia)\b",
+        current,
+    ):
+        return None
     if not re.search(
         r"\b(?:recomend\w*|indica\w*|sugere|vale a pena|compensa|bateria boa|boa bateria|tirar foto\w*|camera boa|achei caro|meio caro|receio|medo|outra loja)\b",
         current,
@@ -262,16 +286,66 @@ async def sales_advice(service, text, history):
         if ceiling:
             budget = _extract_budget_limit("até " + ceiling[1])
     budget = budget or context.budget
-    models = _requested_iphone_model_keys(text)
+    from app.buying_context import leaves_iphone_catalog
+    from app.trade_in import is_trade_in_request
+
+    # Only the customer's active constraints are evidence. Catalog rows are alternatives.
+    models = capacities = colors = ()
+    condition = battery = battery_range = None
+    for turn in [*(history or [])[-12:], {"role": "user", "content": text}]:
+        if turn.get("role") != "user":
+            continue
+        content = turn.get("content", "")
+        normalized = _normalize(content)
+        new_models = _requested_iphone_model_keys(content)
+        reset = leaves_iphone_catalog(content) or is_trade_in_request(content)
+        if (
+            reset
+            or re.search(
+                r"\b(?:esquece|desisti|outro modelo|mudei de ideia|nao quero mais)\b", normalized
+            )
+            or new_models
+            and models
+            and models != new_models
+        ):
+            models = capacities = colors = ()
+            condition = battery = battery_range = None
+        if reset:
+            continue
+        models = new_models or models
+        capacities = _requested_capacity_keys(content) or capacities
+        colors = _requested_catalog_colors(content, []) or colors
+        if re.search(r"\b(?:qualquer cor|tanto faz a cor)\b", normalized):
+            colors = ()
+        clean = re.sub(r"\b(?:sem|nada de|nao aceito) (?:por )?encomenda\b", "", normalized)
+        condition = _requested_photo_condition(clean) or condition
+        new_range = re.search(
+            r"\b(?:bateria|saude) (?:de )?(acima de|mais de|pelo menos|no minimo|a partir de) (\d{1,3})\s*%?",
+            normalized,
+        )
+        exact = _requested_battery_health(content)
+        if new_range or exact is not None:
+            battery_range, battery = new_range, exact
+
     if len(models) > 1 or re.search(r"\b(?:de|do) \d+ (?:a|ao|ate) \d+\b", current):
         return None
+    if not budget and not re.search(r"\b(?:medo|receio|garantia|confiavel)\b", current):
+        return AgentDecision(reply=BUDGET_PROMPT)
     plan = await read_plan(
         service,
         "sales_advice",
         SalesPlan,
         "Identifique a principal preferência para recomendar um iPhone e a objeção. "
         "Não estime qualidade de câmera ou estado. Use unclear em caso de dúvida.",
-        {"pedido": text, "teto": budget},
+        {
+            "pedido": text,
+            "teto": budget,
+            "modelos": models,
+            "capacidades": capacities,
+            "cores": colors,
+            "condicao": condition,
+            "bateria": battery,
+        },
         "medium" if budget else "low",
     )
     if not plan or plan.needs_clarification:
@@ -283,21 +357,21 @@ async def sales_advice(service, text, history):
                 reply=warranty + "\n\nPrefere que eu confira os lacrados ou os seminovos?"
             )
     if not budget:
-        return AgentDecision(
-            reply="Qual valor máximo você quer considerar? Assim consigo filtrar as opções em estoque."
-        )
+        return AgentDecision(reply=BUDGET_PROMPT)
     if (
         not models
         and not re.search(r"\b(?:iphone\w*|celular|aparelho|smartphone)\b", current)
         and not context.offers
     ):
         return AgentDecision(reply="Você procura um iPhone ou outro produto?")
-    capacities = _requested_capacity_keys(text)
-    condition = _requested_photo_condition(text)
-    battery = _requested_battery_health(text)
-    ready = context.ready_only or "pronta entrega" in current
+    no_order = re.search(r"\b(?:sem|nada de|nao aceito) (?:por )?encomenda\b", current)
+    if "%" in current and battery is None and not battery_range:
+        return AgentDecision(reply="Qual é a saúde mínima da bateria que você procura?")
+    ready = bool(no_order) or context.ready_only or "pronta entrega" in current
     items = await service.cache.search("iPhone", limit=300)
-    colors = {_catalog_color_key(color) for color in _requested_catalog_colors(text, items)}
+    color_filter = {
+        _catalog_color_key(color) for color in (_requested_catalog_colors(text, items) or colors)
+    }
     eligible = []
     for item in items:
         keys = _requested_iphone_model_keys(item.name)
@@ -311,13 +385,21 @@ async def sales_advice(service, text, history):
             or not _matches_photo_condition(item, condition)
         ):
             continue
-        if colors and not colors.intersection(_catalog_color_key(c) for c in _split_colors(item)):
+        if color_filter and not color_filter.intersection(
+            _catalog_color_key(c) for c in _split_colors(item)
+        ):
             continue
         if capacities and not set(capacities).intersection(
             _requested_capacity_keys(_display_capacity(item) or "")
         ):
             continue
-        if battery and item.battery_health != battery:
+        if battery_range:
+            strict = battery_range[1] in {"acima de", "mais de"}
+            if not item.battery_health or item.battery_health < int(battery_range[2]):
+                continue
+            if strict and item.battery_health == int(battery_range[2]):
+                continue
+        elif battery is not None and item.battery_health != battery:
             continue
         if plan.priority == "battery" and not (item.battery_health and 0 < item.battery_health <= 100):
             continue
@@ -352,6 +434,10 @@ async def service_plan(service, text, history):
         _catalog_families,
         _requested_iphone_model_keys,
     )
+    from app.agent import (
+        _is_device_condition_question,
+        _is_technical_assistance_request,
+    )
     from app.trade_in import is_trade_in_context_request, is_trade_in_request
 
     settings = service.settings
@@ -360,6 +446,8 @@ async def service_plan(service, text, history):
         or economy_mode()
         or not text
         or len(text) > 900
+        or _is_device_condition_question(text)
+        or _is_technical_assistance_request(text)
         or trade_in_em_andamento(history)
         or is_trade_in_request(text)
         or is_trade_in_context_request(text, history)

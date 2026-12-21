@@ -72,7 +72,7 @@ def buying_context(history: list[dict[str, str]] | None) -> BuyingContext:
             ):
                 ready_only = False
             elif _is_pronta_entrega_only_request(content) or re.search(
-                r"\bnao quero (?:por )?encomenda\b", normalized
+                r"\b(?:nao quero|sem|nada de|nao aceito) (?:por )?encomenda\b", normalized
             ):
                 ready_only = True
         elif message.get("role") == "assistant":
