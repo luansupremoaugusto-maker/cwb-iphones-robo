@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from types import SimpleNamespace
 
 from app.adapters.catalog_cache import _capacity_key as _stock_capacity_key
 from app.agent import (
@@ -125,7 +126,16 @@ async def _accepted_iphone_alternatives(
         r"(?:alternativas(?: de modelos)?|outros modelos)\s*[?!.]*$", offer
     ):
         return None
-    request = turns[-1].get("content", "") if turns and turns[-1].get("role") == "user" else ""
+    # Stop at the active model so a previous purchase cannot supply filters.
+    messages = []
+    for turn in reversed(turns[-12:]):
+        if turn.get("role") != "user":
+            continue
+        message = turn.get("content", "")
+        messages.append(message)
+        if _requested_iphone_model_keys(message):
+            break
+    request = "\n".join(reversed(messages))
     context = _normalize(f"{request} {offer}")
     models = _requested_iphone_model_keys(context)
     if not models or not re.search(r"\biphone\b", context):
@@ -138,7 +148,11 @@ async def _accepted_iphone_alternatives(
             reply="Não consegui consultar o estoque agora. Pode tentar novamente em instantes?",
             confidence="medium",
         )
-    capacities = _requested_capacity_keys(context)
+    budget = _extract_latest_budget_limit(request)
+    capacities = next(
+        (keys for msg in messages if (keys := _requested_capacity_keys(msg))),
+        _requested_capacity_keys(offer),
+    )
     battery = _requested_battery_health(context)
     colors = _requested_catalog_colors(request, []) or _requested_catalog_colors(offer, [])
     sealed = _has_sealed_reference(context)
@@ -158,11 +172,16 @@ async def _accepted_iphone_alternatives(
                 continue
             if battery is not None and entry.get("saude_bateria") != battery:
                 continue
+            if budget is not None:
+                prices = [price for price in entry.get("precos_brl") or [] if price <= budget]
+                if not prices:
+                    continue
+                entry = {**entry, "precos_brl": prices}
             if colors:
                 palette = entry.get("cores") or [entry.get("cor") or ""]
                 matches = [
                     color for color in palette
-                    if any(re.search(rf"\b{re.escape(value)}\b", _normalize(color)) for value in colors)
+                    if _item_matches_catalog_colors(SimpleNamespace(color=color), colors)
                 ]
                 if not matches:
                     continue

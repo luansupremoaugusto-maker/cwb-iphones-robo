@@ -76,6 +76,10 @@ async def test_storage_and_battery_preferences_follow_product_image(
             {"role": "user", "content": "Entendi"},
         ]
     )
+    accepted = await agent.respond("Sim", history=history[:-1])
+    assert "iPhone 14 Pro Max" in accepted.reply
+    assert "iPhone 17" not in accepted.reply
+
     broadened = await agent.respond("Podem ser outros modelos, além do 14", history=history)
     if has_exact_match:
         assert broadened.product_references == ["13-pro-max-1tb"]
@@ -139,3 +143,21 @@ async def test_accepted_alternatives_after_store_question(tmp_path, ack, filters
     visit = await agent.respond("Sim", history=history)
     assert "iPhone 15" not in visit.reply
     assert "loja" in visit.reply.lower() or "horário" in visit.reply.lower()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("color", ["", "azul intenso"])
+async def test_alternative_budget_and_color(tmp_path, color):
+    agent = build_agent(tmp_path)
+    agent.cache.items = [
+        stock_item("13", "iPhone 13", "128GB", 95, 2900),
+        stock_item("15", "iPhone 15", "128GB", 95, 3200),
+    ]
+    for item in agent.cache.items:
+        item.color = "AZUL-INTENSO"
+    decision = await agent.respond("Sim", history=[
+        {"role": "user", "content": f"Tem iPhone 14 seminovo {color} até R$ 3.000?"},
+        {"role": "assistant", "content": "Não encontrei o iPhone 14. Quer que eu veja alternativas de modelos?"},
+    ])
+    assert "iPhone 13" in decision.reply
+    assert "iPhone 15" not in decision.reply
