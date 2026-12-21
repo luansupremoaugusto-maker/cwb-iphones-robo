@@ -347,6 +347,7 @@ _COMMON_CATALOG_COLOR_NAMES = (
     # Customers often shorten the titanium color to just "natural".
     "natural",
     "titânio deserto",
+    "titânio azul",
     "titânio branco",
     "titânio preto",
     "meia noite",
