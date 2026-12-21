@@ -694,7 +694,7 @@ _UNDER_100 = rf"(?:(?:{'|'.join(_ENTRY_TENS)})(?: e {_UNIT})?|{'|'.join(_ENTRY_T
 _HUNDREDS = "|".join(word for word in _ENTRY_HUNDREDS if word != "cem")
 _UNDER_1000 = rf"(?:cento e {_UNDER_100}|(?:{_HUNDREDS})(?: e {_UNDER_100})?|cem|{_UNDER_100})"
 _ENTRY_SPOKEN = (
-    rf"(?:(?:(?:\d+(?:[.,]\d+)?|{_UNDER_1000}) )?mil(?: (?:e )?{_UNDER_1000})?|{_UNDER_1000})"
+    rf"(?:(?:(?:\d+(?:[.,]\d+)?|{_UNDER_1000}) )?mil(?: e meio(?! a meio)| (?:e )?{_UNDER_1000})?|{_UNDER_1000})"
     r"(?: (?:real|reais))?\b"
 )
 
@@ -726,7 +726,7 @@ def _parse_entry_amount(raw_value: str) -> float | None:
             return multiplier
     else:
         multiplier = word_sum(prefix) if prefix else 1
-    return multiplier * 1000 + word_sum(remainder)
+    return multiplier * 1000 + (500 if remainder.strip() == "e meio" else word_sum(remainder))
 
 
 _ENTRY_NUMBER = r"(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{1,2})?"
@@ -734,7 +734,7 @@ _ENTRY_NUMBER = r"(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{1,2})?"
 
 def _is_entry_amount_reply(text: str, history: list[dict[str, str]] | None) -> bool:
     if not re.fullmatch(
-        rf"(?:r\$\s*)?(?:{_ENTRY_K}|{_ENTRY_NUMBER}(?:\s*reais)?|{_ENTRY_SPOKEN})[.!]?",
+        rf"(?:r\$\s*)?(?:{_ENTRY_K}|{_ENTRY_NUMBER}(?:\s*reais)?|{_ENTRY_SPOKEN})(?: de entrada)?[.!]?",
         _normalize(text).strip(),
     ):
         return False

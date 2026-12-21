@@ -109,6 +109,8 @@ def test_spoken_entry_in_payment_request(message, expected):
     ("1,25 K reais", 1250),
     ("1.5K de entrada e parcelar o restante em 4x", 1500),
     ("1k no pix e parcelar o restante", 1000),
+    ("mil e meio", 1500),
+    ("um mil e meio de entrada", 1500),
     ("mil e cem", 1100),
     ("quinhentos", 500),
     ("mil cento e cinquenta", 1150),
