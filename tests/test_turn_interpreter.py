@@ -425,3 +425,200 @@ async def test_indirect_reference_requires_a_listed_variant(tmp_path, monkeypatc
     decision = await service.respond("Quanto fica aquele que veio antes do azul?", history)
     assert len(calls) == 1
     assert decision.product_references == expected
+
+
+def _planned_agent(tmp_path, monkeypatch, actions, number=2, confidence="high"):
+    from app.turn_interpreter import build_turn_interpreter
+    from app.offer_planner import OfferPlan
+
+    service, _ = _stocked_agent(tmp_path, monkeypatch, None)
+    service.turn_interpreter = build_turn_interpreter(service.settings)
+    runs = []
+    events = []
+    service.usage_recorder = lambda **event: events.append(event)
+
+    async def run(agent, prompt, **kwargs):
+        runs.append((agent.model_settings.reasoning.effort, prompt))
+        if actions is None:
+            raise TimeoutError
+        assert agent.output_type is OfferPlan
+        return SimpleNamespace(final_output=OfferPlan(
+            actions=actions, offer_number=number, confidence=confidence
+        ))
+    monkeypatch.setattr("app.agent.Runner.run", run)
+    return service, runs, events
+
+
+_OFFERS = {"role": "assistant", "content": (
+    "• iPhone 15 — Preto — 256 GB — Seminovo — R$ 3.500,00\n"
+    "• iPhone 15 — Azul — 128 GB — Seminovo — R$ 2.900,00"
+)}
+
+
+@pytest.mark.asyncio
+async def test_plan_three_actions_one_call_and_fresh_prices(tmp_path, monkeypatch):
+    service, runs, events = _planned_agent(tmp_path, monkeypatch, ["catalog", "photos", "installments"])
+    result = await service.respond(
+        "Esse segundo ainda tem? Manda fotos e simula com mil e meio de entrada", [_OFFERS])
+    assert len(runs) == 1 and runs[0][0] == "medium"
+    assert events[0]["stage"] == "offer_plan_medium"
+    assert "2.900" not in runs[0][1]
+    assert result.product_references == ["15-azul-128"]
+    assert result.image_urls == ["https://photos.example/Azul-128.jpg"]
+    assert "3.200" in result.reply and "1.700" in result.reply
+    assert not result.handoff
+    for n in range(1, 19):
+        assert any(line.startswith(f"{n}x de ") for line in result.reply.splitlines())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("number,confidence,actions", [
+    (1, "high", ["photos"]), (99, "high", ["photos"]), (2, "low", ["photos"]),
+    (2, "high", ["installments"]), (2, "high", None),
+])
+async def test_plan_rejects_wrong_or_failed_interpretation(tmp_path, monkeypatch, number, confidence, actions):
+    service, runs, events = _planned_agent(tmp_path, monkeypatch, actions, number, confidence)
+    result = await service.respond("Manda fotos do segundo", [_OFFERS])
+    assert len(runs) == 1 and runs[0][0] == "low"
+    assert events[0]["stage"] == "offer_plan_low"
+    assert "confirmar" in result.reply
+    assert not result.product_references and not result.image_urls
+
+
+@pytest.mark.asyncio
+async def test_offer_plan_reuses_entry_only_on_request(tmp_path, monkeypatch):
+    service, runs, _ = _planned_agent(tmp_path, monkeypatch, ["installments"])
+    history = [{"role": "user", "content": "Com entrada de mil e meio"}, _OFFERS]
+    result = await service.respond("Simula o segundo com a mesma entrada", history)
+    assert "1.500" in result.reply and "1.700" in result.reply
+    cancelled = await service.respond("Simula o segundo com a mesma entrada", [
+        *history, {"role": "user", "content": "Agora sem entrada"}])
+    assert "Qual valor de entrada" in cancelled.reply
+    separate = await service.respond("Simula o segundo com a mesma entrada", [_OFFERS])
+    assert separate.reply == cancelled.reply
+    assert len(runs) == 3
+
+
+@pytest.mark.asyncio
+async def test_offer_plan_no_stock_no_replacement(tmp_path, monkeypatch):
+    service, runs, _ = _planned_agent(tmp_path, monkeypatch, ["photos"])
+    service.cache.items = service.cache.items[:2]
+    result = await service.respond("Manda fotos do segundo", [_OFFERS])
+    assert len(runs) == 1
+    assert not result.image_urls and not result.product_references
+
+
+def test_buying_context_expires_and_resets():
+    from app.buying_context import buying_context
+    history = [{"role": "user", "content": "Quero até 4000 pronta entrega"}, _OFFERS]
+    context = buying_context(history)
+    assert len(context.offers) == 2 and context.ready_only and context.budget == 4000
+    assert not buying_context(history + [{"role": "user", "content": "Esquece, mudei de ideia"}]).offers
+    assert not buying_context(history + [{"role": "user", "content": "Tem iPhone 16?"}]).offers
+    assert not buying_context(history + [{"role": "user", "content": "oi"}] * 12).offers
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("actions,has_table", [(["catalog"], False), (["installments"], True)])
+async def test_plan_interprets_indirect_followup(tmp_path, monkeypatch, actions, has_table):
+    service, runs, _ = _planned_agent(tmp_path, monkeypatch, actions)
+    result = await service.respond("E esse azul, como fica?", [_OFFERS])
+    assert len(runs) == 1
+    assert result.product_references == ["15-azul-128"]
+    assert ("18x de " in result.reply) is has_table
+    assert not result.image_urls
+
+
+@pytest.mark.asyncio
+async def test_disable_offer_planning_restores_previous_path(tmp_path, monkeypatch):
+    from app.offer_planner import plan_followup
+    service, runs, _ = _planned_agent(tmp_path, monkeypatch, ["photos"])
+    service.settings.offer_planning_enabled = False
+    assert await plan_followup(service, "Manda fotos do segundo", [_OFFERS]) is None
+    assert not runs
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text", [
+    "Não quero fotos desse segundo",
+    "Esse segundo tem garantia?",
+    "Aceita o meu na troca por esse segundo?",
+    "Esse segundo tem entrega? Quanto custa o frete?",
+    "Simula o segundo com metade no Pix",
+    "Manda fotos desse e do outro",
+])
+async def test_specialized_or_negated_requests_bypass_offer_plan(tmp_path, monkeypatch, text):
+    from app.offer_planner import plan_followup
+    service, runs, _ = _planned_agent(tmp_path, monkeypatch, ["photos"])
+    assert await plan_followup(service, text, [_OFFERS]) is None
+    assert not runs
+
+
+def test_handler_bindings_resolve():
+    from app.agent_handlers import Handler
+    for name, value in vars(AgentService).items():
+        if isinstance(value, Handler):
+            assert getattr(AgentService, name).__name__ == name
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("product", ["Apple Watch", "iPad", "MacBook", "AirPods"])
+async def test_offer_plan_drops_iphone_after_family_change(tmp_path, monkeypatch, product):
+    from app.offer_planner import plan_followup
+    service, runs, _ = _planned_agent(tmp_path, monkeypatch, ["photos"])
+    assert await plan_followup(service, f"Manda fotos desse {product}", [_OFFERS]) is None
+    history = [_OFFERS, {"role": "user", "content": f"E o {product}?"},
+               {"role": "assistant", "content": "Qual modelo?"}]
+    assert await plan_followup(service, "Manda fotos do segundo", history) is None
+    assert not runs
+
+
+@pytest.mark.asyncio
+async def test_cash_entry_does_not_require_catalog_action(tmp_path, monkeypatch):
+    service, _, _ = _planned_agent(tmp_path, monkeypatch, ["installments"])
+    result = await service.respond("Simula esse segundo com entrada de 1000 à vista", [_OFFERS])
+    assert "R$ 2.200,00" in result.reply and "18x de " in result.reply
+
+
+@pytest.mark.asyncio
+async def test_previous_model_mention_keeps_offer_numbers(tmp_path, monkeypatch):
+    service, _, _ = _planned_agent(tmp_path, monkeypatch, ["photos"])
+    history = [
+        {"role": "assistant", "content": (
+            "• iPhone 14 — Branco — 128 GB — Seminovo — R$ 2.000,00\n"
+            "• iPhone 15 — Azul — 128 GB — Seminovo — R$ 3.200,00\n"
+            "• iPhone 15 — Preto — 256 GB — Seminovo — R$ 3.500,00"
+        )},
+        {"role": "user", "content": "Quero iPhone 15"},
+        {"role": "assistant", "content": "Qual cor?"},
+    ]
+    result = await service.respond("Manda fotos do segundo", history)
+    assert result.product_references == ["15-azul-128"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("approved", [True, False])
+async def test_attachment_retry_checks_same_product(tmp_path, monkeypatch, approved):
+    service, _, _ = _planned_agent(tmp_path, monkeypatch, ["photos"])
+    original = service.cache.get
+    calls = []
+
+    async def get(reference):
+        calls.append(reference)
+        item = await original(reference)
+        if len(calls) == 1 or not approved:
+            return item.model_copy(update={"photo_urls": []})
+        return item
+
+    monkeypatch.setattr(service.cache, "get", get)
+    result = await service.respond("Manda fotos do segundo", [_OFFERS])
+    assert result.image_urls == (["https://photos.example/Azul-128.jpg"] if approved else [])
+    assert set(calls) == {"15-azul-128"}
+
+
+def test_customer_accepts_order_after_ready_only():
+    from app.buying_context import buying_context
+    history = [{"role": "user", "content": "Quero só pronta entrega"}]
+    assert buying_context(history).ready_only
+    history.append({"role": "user", "content": "Pode ser por encomenda, não precisa ser pronta entrega"})
+    assert not buying_context(history).ready_only

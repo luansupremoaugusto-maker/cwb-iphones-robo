@@ -349,6 +349,7 @@ from app.agent_rules.photo_context import (
     _photo_price_selector_context,
     _recent_photographed_product,
 )
+from app.agent_handlers import Handler
 from app.agent_handlers.trade_in import (
     TradeInHandlers,
     _ensure_trade_in_form_before_handoff,
@@ -468,471 +469,48 @@ class AgentService(CustomerAI, TurnInterpreter, TradeInHandlers):
 
         return await route_response(self, text, history, image_description)
 
-    async def _try_installment_rate_question(
-        self,
-        text: str,
-        history: list[dict[str, str]] | None = None,
-        *,
-        image_description: str | None = None,
-    ) -> AgentDecision | None:
-        from app.agent_handlers.payments import (
-            _try_installment_rate_question as _agent_handler,
-        )
-        return await _agent_handler(self, text, history, image_description=image_description)
-
-    async def _try_generic_installment_count_question(
-        self,
-        text: str,
-        history: list[dict[str, str]] | None,
-        *,
-        image_description: str | None = None,
-    ) -> AgentDecision | None:
-        from app.agent_handlers.payments import (
-            _try_generic_installment_count_question as _agent_handler,
-        )
-        return await _agent_handler(self, text, history, image_description=image_description)
-
-    async def _try_rate_model_followup(
-        self,
-        text: str,
-        history: list[dict[str, str]] | None,
-    ) -> AgentDecision | None:
-        from app.agent_handlers.payments import (
-            _try_rate_model_followup as _agent_handler,
-        )
-        return await _agent_handler(self, text, history)
-
-    async def _try_model_installment_followup(
-        self,
-        text: str,
-        history: list[dict[str, str]] | None,
-    ) -> AgentDecision | None:
-        from app.agent_handlers.payments import (
-            _try_model_installment_followup as _agent_handler,
-        )
-        return await _agent_handler(self, text, history)
-
-    async def _try_installment_offer_confirmation(
-        self,
-        text: str,
-        history: list[dict[str, str]] | None,
-    ) -> AgentDecision | None:
-        from app.agent_handlers.payments import (
-            _try_installment_offer_confirmation as _agent_handler,
-        )
-        return await _agent_handler(self, text, history)
-
-    async def _try_installment_unit_selection(
-        self,
-        text: str,
-        history: list[dict[str, str]] | None,
-    ) -> AgentDecision | None:
-        from app.agent_handlers.payments import (
-            _try_installment_unit_selection as _agent_handler,
-        )
-        return await _agent_handler(self, text, history)
-
-    async def _try_payment_link(
-        self,
-        text: str,
-        history: list[dict[str, str]] | None,
-    ) -> AgentDecision | None:
-        from app.agent_handlers.payments import (
-            _try_payment_link as _agent_handler,
-        )
-        return await _agent_handler(self, text, history)
-
-    def _try_boleto_installment(self, text: str) -> AgentDecision | None:
-        from app.agent_handlers.payments import (
-            _try_boleto_installment as _agent_handler,
-        )
-        return _agent_handler(self, text)
-
-    def _try_payment_methods(self, text: str) -> AgentDecision | None:
-        from app.agent_handlers.payments import (
-            _try_payment_methods as _agent_handler,
-        )
-        return _agent_handler(self, text)
-
-    def _try_sealed_order_payment(
-        self,
-        text: str,
-        history: list[dict[str, str]] | None,
-    ) -> AgentDecision | None:
-        from app.agent_handlers.payments import (
-            _try_sealed_order_payment as _agent_handler,
-        )
-        return _agent_handler(self, text, history)
-
-    async def _try_combined_catalog_payment_methods(
-        self,
-        text: str,
-        history: list[dict[str, str]] | None,
-    ) -> AgentDecision | None:
-        from app.agent_handlers.payments import (
-            _try_combined_catalog_payment_methods as _agent_handler,
-        )
-        return await _agent_handler(self, text, history)
-
-    async def _try_combined_warranty_payment(
-        self,
-        text: str,
-        history: list[dict[str, str]] | None,
-    ) -> AgentDecision | None:
-        from app.agent_handlers.payments import (
-            _try_combined_warranty_payment as _agent_handler,
-        )
-        return await _agent_handler(self, text, history)
-
-    def _try_price_policy(self, text: str) -> AgentDecision | None:
-        from app.agent_handlers.payments import (
-            _try_price_policy as _agent_handler,
-        )
-        return _agent_handler(self, text)
-
-    def _try_cash_price_followup(
-        self,
-        text: str,
-        history: list[dict[str, str]] | None,
-    ) -> AgentDecision | None:
-        from app.agent_handlers.payments import (
-            _try_cash_price_followup as _agent_handler,
-        )
-        return _agent_handler(self, text, history)
-
-    def _append_delivery_or_pickup_info(self, reply: str, text: str) -> str:
-        from app.agent_handlers.store import (
-            _append_delivery_or_pickup_info as _agent_handler,
-        )
-        return _agent_handler(self, reply, text)
-
-    def _try_delivery_payment(
-        self,
-        text: str,
-        history: list[dict[str, str]] | None = None,
-    ) -> AgentDecision | None:
-        from app.agent_handlers.store import (
-            _try_delivery_payment as _agent_handler,
-        )
-        return _agent_handler(self, text, history)
-
-    def _try_delivery_or_pickup(
-        self,
-        text: str,
-        history: list[dict[str, str]] | None = None,
-    ) -> AgentDecision | None:
-        from app.agent_handlers.store import (
-            _try_delivery_or_pickup as _agent_handler,
-        )
-        return _agent_handler(self, text, history)
-
-    async def _try_available_products(self, text: str) -> AgentDecision | None:
-        from app.agent_handlers.catalog import (
-            _try_available_products as _agent_handler,
-        )
-        return await _agent_handler(self, text)
-
-    def _try_case_accessory_information(self, text: str) -> AgentDecision | None:
-        from app.agent_handlers.catalog import (
-            _try_case_accessory_information as _agent_handler,
-        )
-        return _agent_handler(self, text)
-
-    async def _try_accessory_inclusion_information(
-        self,
-        text: str,
-        history: list[dict[str, str]] | None = None,
-    ) -> AgentDecision | None:
-        from app.agent_handlers.catalog import (
-            _try_accessory_inclusion_information as _agent_handler,
-        )
-        return await _agent_handler(self, text, history)
-
-    async def _try_battery_detail(
-        self,
-        text: str,
-        history: list[dict[str, str]] | None,
-    ) -> AgentDecision | None:
-        from app.agent_handlers.catalog import (
-            _try_battery_detail as _agent_handler,
-        )
-        return await _agent_handler(self, text, history)
-
-    async def _try_catalog_product_reference(
-        self,
-        text: str,
-        *,
-        image_description: str | None = None,
-    ) -> AgentDecision | None:
-        from app.agent_handlers.catalog import (
-            _try_catalog_product_reference as _agent_handler,
-        )
-        return await _agent_handler(self, text, image_description=image_description)
-
-    async def _try_unavailable_lacrado_alternative(
-        self,
-        query: str,
-        *,
-        requested_budget: float | None = None,
-        condition_query: str | None = None,
-    ) -> AgentDecision | None:
-        from app.agent_handlers.catalog import (
-            _try_unavailable_lacrado_alternative as _agent_handler,
-        )
-        return await _agent_handler(
-            self,
-            query,
-            requested_budget=requested_budget,
-            condition_query=condition_query,
-        )
-
-
-    async def _try_unavailable_seminew_alternative(
-        self,
-        query: str,
-        *,
-        requested_label: str | None = None,
-    ) -> AgentDecision | None:
-        from app.agent_handlers.catalog import (
-            _try_unavailable_seminew_alternative as _agent_handler,
-        )
-        return await _agent_handler(self, query, requested_label=requested_label)
-
-    async def _try_catalog_price_recall(self, text: str) -> AgentDecision | None:
-        from app.agent_handlers.catalog import (
-            _try_catalog_price_recall as _agent_handler,
-        )
-        return await _agent_handler(self, text)
-
-    async def _try_known_seminovo_price_confirmation(
-        self,
-        text: str,
-        history: list[dict[str, str]] | None,
-    ) -> AgentDecision | None:
-        query = _known_seminovo_price_confirmation_query(text, history)
-        requested_prices = _photo_price_selectors(text or "")
-        if query is None or len(requested_prices) != 1:
-            return None
-
-        family = _catalog_family(query)
-        model_markers = _catalog_offer_model_markers(query)
-        has_specific_model = (
-            family == "iphone"
-            and len(_requested_iphone_model_keys(query)) == 1
-        ) or any(re.search(r"\d", marker) for marker in model_markers)
-        if not has_specific_model:
-            return None
-
-        try:
-            candidates = await self.cache.search(query, limit=300)
-        except Exception:
-            return None
-
-        price_matches = []
-        for item in candidates:
-            if (
-                not _is_device_item(item)
-                or not _matches_requested_model(query, item)
-            ):
-                continue
-            item_name = _normalize(str(getattr(item, "name", "") or ""))
-            if any(
-                not re.search(rf"\b{re.escape(marker)}\b", item_name)
-                for marker in model_markers
-            ):
-                continue
-            try:
-                price_cents = round(float(getattr(item, "price_brl", None)) * 100)
-            except (TypeError, ValueError):
-                continue
-            if price_cents == requested_prices[0]:
-                price_matches.append(item)
-
-        if len(price_matches) != 1:
-            return None
-
-        item = price_matches[0]
-        item_condition = _normalize(
-            f"{getattr(item, 'name', '')} {getattr(item, 'condition', '')}"
-        )
-        if (
-            not _is_available_item(item)
-            or _is_sealed_item(item)
-            or not _has_seminovo_reference(item_condition)
-        ):
-            return None
-
-        reference = str(getattr(item, "external_id", "") or "")
-        return AgentDecision(
-            reply="Isso 😊 Esse valor corresponde à opção seminova disponível que te informei.",
-            product_references=[reference] if reference else [],
-            confidence="high",
-        )
-
-    async def _try_product_availability(
-        self,
-        text: str,
-        history: list[dict[str, str]] | None = None,
-        *,
-        image_description: str | None = None,
-        allow_buyer_interest_with_image: bool = False,
-        report_unavailable_models: bool = False,
-        offer_other_models: bool = True,
-    ) -> AgentDecision | None:
-        from app.agent_handlers.catalog import (
-            _try_product_availability as _agent_handler,
-        )
-        return await _agent_handler(
-            self,
-            text,
-            history,
-            image_description=image_description,
-            allow_buyer_interest_with_image=allow_buyer_interest_with_image,
-            report_unavailable_models=report_unavailable_models,
-            offer_other_models=offer_other_models,
-        )
-
-    def _try_current_day_information(self, text: str) -> AgentDecision | None:
-        from app.agent_handlers.store import (
-            _try_current_day_information as _agent_handler,
-        )
-        return _agent_handler(self, text)
-
-    def _try_store_hours(self, text: str) -> AgentDecision | None:
-        from app.agent_handlers.store import (
-            _try_store_hours as _agent_handler,
-        )
-        return _agent_handler(self, text)
-
-    def _try_store_condition_policy_question(
-        self,
-        text: str,
-    ) -> AgentDecision | None:
-        from app.agent_handlers.store import (
-            _try_store_condition_policy_question as _agent_handler,
-        )
-        return _agent_handler(self, text)
-
-    def _try_visit_scheduling(
-        self,
-        text: str,
-        history: list[dict[str, str]] | None,
-    ) -> AgentDecision | None:
-        from app.agent_handlers.store import (
-            _try_visit_scheduling as _agent_handler,
-        )
-        return _agent_handler(self, text, history)
-
-    def _try_physical_store(self, text: str) -> AgentDecision | None:
-        from app.agent_handlers.store import (
-            _try_physical_store as _agent_handler,
-        )
-        return _agent_handler(self, text)
-
-    async def _try_warranty(
-        self,
-        text: str,
-        history: list[dict[str, str]] | None,
-    ) -> AgentDecision | None:
-        from app.agent_handlers.store import (
-            _try_warranty as _agent_handler,
-        )
-        return await _agent_handler(self, text, history)
-
-    async def _try_product_photos(
-        self,
-        text: str,
-        history: list[dict[str, str]] | None,
-        *,
-        image_description: str | None = None,
-    ) -> AgentDecision | None:
-        from app.agent_handlers.photos import (
-            _try_product_photos as _agent_handler,
-        )
-        return await _agent_handler(self, text, history, image_description=image_description)
-
-    async def _try_combined_catalog_installment(
-        self,
-        text: str,
-        history: list[dict[str, str]] | None,
-        *,
-        image_description: str | None = None,
-    ) -> AgentDecision | None:
-        from app.agent_handlers.payments import (
-            _try_combined_catalog_installment as _agent_handler,
-        )
-        return await _agent_handler(self, text, history, image_description=image_description)
-
-    async def _try_multi_model_installment_tables(
-        self,
-        text: str,
-        history: list[dict[str, str]] | None,
-    ) -> AgentDecision | None:
-        from app.agent_handlers.payments import (
-            _try_multi_model_installment_tables as _agent_handler,
-        )
-        return await _agent_handler(self, text, history)
-
-    async def _try_both_unit_installment_tables(
-        self,
-        text: str,
-        history: list[dict[str, str]] | None,
-        result: dict[str, Any],
-    ) -> AgentDecision | None:
-        from app.agent_handlers.payments import (
-            _try_both_unit_installment_tables as _agent_handler,
-        )
-        return await _agent_handler(self, text, history, result)
-
-    async def _try_quoted_iphone_installments(
-        self, text: str, history: list[dict[str, str]] | None
-    ) -> AgentDecision | None:
-        from app.agent_handlers.payments import _try_quoted_iphone_installments as _agent_handler
-
-        return await _agent_handler(self, text, history)
-
-    async def _try_specific_installment(
-        self,
-        text: str,
-        history: list[dict[str, str]] | None,
-    ) -> AgentDecision | None:
-        from app.agent_handlers.payments import (
-            _try_specific_installment as _agent_handler,
-        )
-        return await _agent_handler(self, text, history)
-
-    async def _try_ambiguous_condition_installment_tables(
-        self,
-        query: str,
-        result: dict[str, Any],
-    ) -> AgentDecision | None:
-        """Simulate both confirmed conditions when only condition is ambiguous."""
-        from app.agent_handlers.payments import (
-            _try_ambiguous_condition_installment_tables as _agent_handler,
-        )
-        return await _agent_handler(self, query, result)
-
-    async def _try_full_installment_table(
-        self,
-        text: str,
-        history: list[dict[str, str]] | None,
-        *,
-        image_description: str | None = None,
-    ) -> AgentDecision | None:
-        from app.agent_handlers.payments import (
-            _try_full_installment_table as _agent_handler,
-        )
-        return await _agent_handler(self, text, history, image_description=image_description)
-
-    async def _try_entry_installment(
-        self,
-        text: str,
-        history: list[dict[str, str]] | None,
-    ) -> AgentDecision | None:
-        from app.agent_handlers.payments import (
-            _try_entry_installment as _agent_handler,
-        )
-        return await _agent_handler(self, text, history)
+    _try_accessory_inclusion_information = Handler("catalog")
+    _try_available_products = Handler("catalog")
+    _try_battery_detail = Handler("catalog")
+    _try_case_accessory_information = Handler("catalog")
+    _try_catalog_price_recall = Handler("catalog")
+    _try_catalog_product_reference = Handler("catalog")
+    _try_product_availability = Handler("catalog")
+    _try_unavailable_lacrado_alternative = Handler("catalog")
+    _try_unavailable_seminew_alternative = Handler("catalog")
+    _try_boleto_installment = Handler("payments")
+    _try_both_unit_installment_tables = Handler("payments")
+    _try_cash_price_followup = Handler("payments")
+    _try_combined_catalog_installment = Handler("payments")
+    _try_combined_catalog_payment_methods = Handler("payments")
+    _try_combined_warranty_payment = Handler("payments")
+    _try_entry_installment = Handler("payments")
+    _try_full_installment_table = Handler("payments")
+    _try_generic_installment_count_question = Handler("payments")
+    _try_installment_offer_confirmation = Handler("payments")
+    _try_installment_rate_question = Handler("payments")
+    _try_installment_unit_selection = Handler("payments")
+    _try_model_installment_followup = Handler("payments")
+    _try_multi_model_installment_tables = Handler("payments")
+    _try_payment_link = Handler("payments")
+    _try_payment_methods = Handler("payments")
+    _try_price_policy = Handler("payments")
+    _try_quoted_iphone_installments = Handler("payments")
+    _try_rate_model_followup = Handler("payments")
+    _try_sealed_order_payment = Handler("payments")
+    _try_specific_installment = Handler("payments")
+    _try_product_photos = Handler("photos")
+    _append_delivery_or_pickup_info = Handler("store")
+    _try_current_day_information = Handler("store")
+    _try_delivery_or_pickup = Handler("store")
+    _try_delivery_payment = Handler("store")
+    _try_physical_store = Handler("store")
+    _try_store_condition_policy_question = Handler("store")
+    _try_store_hours = Handler("store")
+    _try_visit_scheduling = Handler("store")
+    _try_warranty = Handler("store")
+    _try_known_seminovo_price_confirmation = Handler("catalog")
+    _try_ambiguous_condition_installment_tables = Handler("payments")
 
     async def _try_photo_installment_simulation(
         self,

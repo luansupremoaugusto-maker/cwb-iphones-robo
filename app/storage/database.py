@@ -35,7 +35,7 @@ from app.config import normalize_phone, phone_variants
 JOB_LEASE_SECONDS = 5 * 60
 LLM_USAGE_RETENTION_DAYS = 400
 LLM_USAGE_STAGES = frozenset(
-    {"turn_interpreter", "customer_agent", "audio_transcription", "image_analysis"}
+    {"turn_interpreter", "offer_plan_low", "offer_plan_medium", "customer_agent", "audio_transcription", "image_analysis"}
 )
 
 
@@ -494,6 +494,13 @@ class Repository:
             {"stage": stage, "model": model, **totals}
             for (stage, model), totals in stages.items()
         ]
+        for item in stage_items:
+            # Standard GPT-6 Luna rates per million tokens. Excludes cache writes and tier adjustments.
+            if item["model"] == "gpt-6-luna" and not item["unknown_token_calls"]:
+                cached = min(item["input_tokens"], item["cached_input_tokens"])
+                item["estimated_usd"] = (
+                    (item["input_tokens"] - cached) * 0.10 + cached * 0.01 + item["output_tokens"] * 0.50
+                ) / 1_000_000
         stage_items.sort(key=lambda item: (item["total_tokens"], item["calls"]), reverse=True)
         daily_items = [{"date": day, **totals} for day, totals in sorted(daily.items(), reverse=True)]
         monthly_items = [

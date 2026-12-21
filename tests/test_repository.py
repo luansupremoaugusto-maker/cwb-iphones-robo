@@ -105,3 +105,17 @@ def test_llm_usage_rejects_noninstrumented_stage_and_can_disable_budget():
     repository.set_llm_daily_token_budget(500)
     assert repository.set_llm_daily_token_budget(0) is None
     assert repository.llm_usage_summary()["budget"]["status"] == "unconfigured"
+
+
+def test_offer_plan_usage_by_effort():
+    repository = Repository(build_engine("sqlite:///:memory:"))
+    repository.initialize()
+    for stage in ("offer_plan_low", "offer_plan_medium"):
+        repository.record_llm_usage(
+            stage=stage, model="gpt-6-luna", requests=1, input_tokens=2000,
+            cached_input_tokens=1000, output_tokens=500, total_tokens=2500, duration_ms=230,
+        )
+    stages = repository.llm_usage_summary()["stages"]
+    assert len(stages) == 2
+    assert all(round(row["estimated_usd"], 6) == 0.00036 for row in stages)
+    assert all(row["duration_ms_total"] == 230 for row in stages)

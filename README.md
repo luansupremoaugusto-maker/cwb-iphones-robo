@@ -174,3 +174,12 @@ Mantenha `OUTBOUND_MODE=disabled` durante a validaÃ§Ã£o estrutural. Depois u
 `OUTBOUND_MODE=test_only` e preencha `TEST_PHONES` para testar um telefone
 autorizado. Somente apÃ³s os testes de aceite mude para `OUTBOUND_MODE=live`.
 NÃ£o execute simultaneamente outra versÃ£o do robÃ´ apontando para o mesmo webhook.
+## Planejamento de respostas a ofertas
+
+OFFER_PLANNING_ENABLED=true ativa a interpretação de pedidos sobre uma oferta recente de iPhone. Para voltar ao fluxo anterior, defina OFFER_PLANNING_ENABLED=false no ambiente do serviço e recrie os processos do aplicativo e do worker com essa configuração. Não há migração de banco. A opção controla somente o novo planejador.
+
+O histórico já segregado por cliente fornece até 12 mensagens das últimas 12 horas. O contexto é reconstruído por turno. O planejador reconhece linhas completas do catálogo com modelo, cor, capacidade, condição e preço. Não recebe os preços antigos nem as URLs. Uma nova lista substitui a anterior. A entrada anterior só é usada mediante pedido explícito. Uma mensagem com imagem ou citação explícita continua nas rotas especializadas.
+
+O modelo escolhe ações de catálogo, fotos e simulação para uma oferta por vez. A validação exige compatibilidade com o texto e com a unidade atual. Um plano ambíguo, inválido ou sem resposta em 12 segundos gera um pedido de confirmação. As regras de avaliação, transferência e parcelamento continuam no código.
+
+O painel de uso mostra as etapas offer_plan_low e offer_plan_medium. Compare chamadas, duração média, falhas e tokens por modelo. O valor estimado em USD usa os preços padrão do GPT-6 Luna de US$ 0,10 para entrada, US$ 0,01 para entrada em cache e US$ 0,50 para saída por milhão de tokens. Não inclui custos de gravação de cache ou diferenças de faixa de serviço. Verifique as tarifas em [OpenAI](https://developers.openai.com/api/docs/models/gpt-6-luna). Outros modelos ou registros incompletos não recebem estimativa.
