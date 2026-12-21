@@ -2055,6 +2055,43 @@ def _pending_iphone_variant_price_context(
     return "\n".join(parts)
 
 
+def _iphone_variant_selection(text: str, previous: str) -> str | None:
+    """Change only the specified attributes of a recent iPhone offer."""
+    normalized = _normalize(text).strip(" ?!.,")
+    rows = "\n".join(
+        line for line in previous.splitlines()
+        if "R$" in line and _requested_iphone_model_keys(line)
+    )
+    if not rows:
+        return None
+    colors = _requested_catalog_colors(normalized, [])
+    capacities = _requested_capacity_keys(normalized)
+    if not (colors or capacities) or len(colors) > 1 or len(capacities) > 1:
+        return None
+    models = _requested_iphone_model_keys(previous)
+    explicit = _requested_iphone_model_keys(text)
+    if len(models) != 1 or (explicit and explicit != models):
+        return None
+    number, variant = models[0]
+    model = f"iPhone {number} {variant}".strip()
+    if variant == "e":
+        model = f"iPhone {number}e"
+    rest = normalized.replace(_normalize(model), " ")
+    if colors:
+        rest = rest.replace(colors[0], " ")
+    if capacities:
+        rest = re.sub(r"\b(?:\d+\s*(?:gb|tb|g|t)|1024|512|256|128|64|32)\b", " ", rest)
+    if set(rest.split()) - {"e", "o", "a", "de", "na", "cor", "tem", "teria", "no", "em"}:
+        return None
+
+    colors = colors or _requested_catalog_colors(rows, [])
+    capacities = capacities or _requested_capacity_keys(rows)
+    return " ".join(filter(None, (
+        "Tem", model, capacities[0] if len(capacities) == 1 else "",
+        colors[0] if len(colors) == 1 else "", _product_interest_default_condition(rows),
+    )))
+
+
 def _pending_iphone_variant_catalog_context(
     text: str,
     history: list[dict[str, str]] | None,
@@ -4520,7 +4557,10 @@ class AgentService:
         if catalog_product_decision is not None:
             return protect_customer_decision(catalog_product_decision)
 
-        variant_quote = _pending_iphone_variant_catalog_context(text, history)
+        previous = history[-1] if history else {}
+        variant_quote = _iphone_variant_selection(
+            text, previous.get("content", "") if previous.get("role") == "assistant" else ""
+        ) or _pending_iphone_variant_catalog_context(text, history)
         if variant_quote is not None:
             quoted = await self._try_product_availability(
                 variant_quote, report_unavailable_models=True, offer_other_models=False,

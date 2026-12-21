@@ -3100,3 +3100,72 @@ async def test_spaced_simulation_after_payment_methods(tmp_path, request_text):
     assert "4.140,00" not in decision.reply
     for count in range(1, 19):
         assert f"\n{count}x de R$" in decision.reply
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "first, second, followup",
+    [
+        (("15 PRO MAX", "256 GB", "Titânio Natural"), ("15 PRO MAX", "256 GB", "Titânio Azul"), "E o titânio azul?"),
+        (("16E", "128 GB", "Preto"), ("16E", "256 GB", "Preto"), "E o de 256 GB?"),
+        (("16 PLUS", "128 GB", "Rosa"), ("16 PLUS", "512 GB", "Rosa"), "E o de 512?"),
+        (("13", "128 GB", "Preto"), ("13", "256 GB", "Preto"), "E o de 256gb?"),
+        (("14", "128 GB", "Azul"), ("14", "128 GB", "Roxo"), "E o roxo?"),
+        (("15 PRO", "256 GB", "Preto"), ("15 PRO", "512 GB", "Branco"), "E o branco de 512gb?"),
+        (("14 PLUS", "128 GB", "Azul"), ("14 PRO", "256 GB", "Roxo"), "E o 14 pro?"),
+        (("15", "128 GB", "Rosa"), ("16", "256 GB", "Preto"), "E o 16?"),
+        (("13 PRO MAX", "512 GB", "Grafite"), ("13 PRO MAX", "1 TB", "Grafite"), "E o de 1TB?"),
+        (("15", "128 GB", "Rosa"), ("15", "128 GB", "Preto"), "E o iPhone 15 preto?"),
+    ],
+)
+async def test_variant_switch(tmp_path, first, second, followup):
+    cache, settings = build_cache(tmp_path)
+    cache.items = [
+        InventoryItem(
+            external_id=product_id, name=name, category="Celular", capacity=capacity,
+            color=color, condition="seminovo", availability="Disponível", quantity=1,
+            price_brl=price, battery_health=battery, source="mercado_phone",
+            search_text=f"{name} {color} {capacity} seminovo",
+        )
+        for product_id, name, capacity, color, price, battery in [
+            ("old", f"IPHONE {first[0]}", *first[1:], 3200, 90),
+            ("new", f"IPHONE {second[0]}", *second[1:], 3990, 91),
+        ]
+    ]
+    if first[0] == second[0]:
+        other_capacity = "64 GB" if first[1] == second[1] else second[1]
+        other_color = second[2] if first[1] == second[1] else "Verde"
+        cache.items.insert(0, cache.items[-1].model_copy(update={
+            "external_id": "other", "capacity": other_capacity, "color": other_color,
+            "price_brl": 2900, "search_text": f"iphone {second[0]} {other_capacity} {other_color} seminovo",
+        }))
+    agent = AgentService(cache, FAQStore(settings.faq_file), settings, offline=True)
+    history = []
+
+    async def turn(text):
+        decision = await agent.respond(text, history=history[-12:])
+        history.extend([
+            {"role": "user", "content": text},
+            {"role": "assistant", "content": decision.reply},
+        ])
+        return decision
+
+    initial = await turn(f"Tem iPhone {first[0]} {first[1]} {first[2]} seminovo?")
+    if first[0] == "14":
+        missing = await agent.respond("E o de 512 GB?", history=history)
+        assert "3.200,00" not in missing.reply and "3.990,00" not in missing.reply
+        assert "512" in missing.reply
+        unavailable = await agent.respond("Simula em 12x", history=[
+            *history, {"role": "user", "content": "E o de 512 GB?"},
+            {"role": "assistant", "content": missing.reply},
+        ])
+        assert "12x de R$" not in unavailable.reply
+    offer = await turn(followup)
+    await turn("E no cartão quais as formas de pagamento?")
+    result = await turn("Simula em 12x")
+    assert "2.900,00" not in offer.reply and "2.900,00" not in result.reply
+    assert "3.200,00" in initial.reply
+    assert "3.990,00" in offer.reply and "3.200,00" not in offer.reply
+    assert "3.990,00" in result.reply and "3.200,00" not in result.reply
+    assert not result.handoff and not result.image_urls
+    for count in range(1, 19):
+        assert f"\n{count}x de R$" in result.reply

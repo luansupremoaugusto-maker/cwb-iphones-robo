@@ -23,6 +23,7 @@ from app.agent import (
     _has_product_reference,
     _has_recent_catalog_sale_context,
     _has_seminovo_reference,
+    _iphone_variant_selection,
     _is_case_accessory_request,
     _is_explicit_catalog_price_request,
     _is_independent_payment_methods_request,
@@ -1867,7 +1868,8 @@ def _installment_context_query(
     # then ask for installments. Keep that selection ahead of the older list.
     # A later quote for another model supersedes an older detailed request.
     latest_offer_models = ()
-    for item in reversed(history or []):
+    for index in reversed(range(len(history or []))):
+        item = history[index]
         if item.get("role") == "assistant" and not latest_offer_models:
             offer = _strip_unavailable_catalog_claims(item.get("content", ""))
             if "R$" in offer:
@@ -1877,6 +1879,10 @@ def _installment_context_query(
         customer_context = item.get("content", "").strip()
         if not customer_context or is_trade_in_request(customer_context):
             continue
+        if index and history[index - 1].get("role") == "assistant":
+            customer_context = _iphone_variant_selection(
+                customer_context, history[index - 1].get("content", "")
+            ) or customer_context
         selected_models = _requested_iphone_model_keys(customer_context)
         if len(selected_models) != 1:
             continue
