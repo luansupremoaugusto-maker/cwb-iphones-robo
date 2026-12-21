@@ -559,3 +559,15 @@ def test_handler_bindings_resolve():
     for name, value in vars(AgentService).items():
         if isinstance(value, Handler):
             assert getattr(AgentService, name).__name__ == name
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("product", ["Apple Watch", "iPad", "MacBook", "AirPods"])
+async def test_offer_plan_drops_iphone_after_family_change(tmp_path, monkeypatch, product):
+    from app.offer_planner import plan_followup
+    service, runs, _ = _planned_agent(tmp_path, monkeypatch, ["photos"])
+    assert await plan_followup(service, f"Manda fotos desse {product}", [_OFFERS]) is None
+    history = [_OFFERS, {"role": "user", "content": f"E o {product}?"},
+               {"role": "assistant", "content": "Qual modelo?"}]
+    assert await plan_followup(service, "Manda fotos do segundo", history) is None
+    assert not runs

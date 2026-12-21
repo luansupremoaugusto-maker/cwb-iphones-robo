@@ -15,7 +15,7 @@ from app.adapters.catalog_cache import (
     _requested_photo_condition,
 )
 from app.agent_rules.text import _normalize
-from app.buying_context import BuyingContext, buying_context
+from app.buying_context import BuyingContext, buying_context, leaves_iphone_catalog
 from app.installments import (
     format_brl,
     format_installment_table,
@@ -246,6 +246,8 @@ async def execute_plan(
 
 async def plan_followup(service, text, history) -> AgentDecision | None:
     if not service.settings.offer_planning_enabled or not history or trade_in_em_andamento(history):
+        return None
+    if leaves_iphone_catalog(text):
         return None
     actions = requested_actions(text)
     if not actions:

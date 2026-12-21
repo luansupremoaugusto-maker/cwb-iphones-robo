@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from app.adapters.catalog_cache import _requested_iphone_model_keys
+from app.adapters.catalog_cache import _catalog_families, _requested_iphone_model_keys
 from app.agent_rules.text import _normalize
 from app.trade_in import is_trade_in_request
 
@@ -19,6 +19,10 @@ class BuyingContext:
     photos_sent: bool = False
 
 
+def leaves_iphone_catalog(text: str) -> bool:
+    return any(family != "iphone" for family in _catalog_families(text))
+
+
 def buying_context(history: list[dict[str, str]] | None) -> BuyingContext:
     """No shared mutable state. Prices, stock and URLs never survive a turn."""
     from app.agent import _extract_budget_limit, _extract_entry_amount
@@ -29,6 +33,11 @@ def buying_context(history: list[dict[str, str]] | None) -> BuyingContext:
     for message in (history or [])[-12:]:
         content = message.get("content", "")
         normalized = _normalize(content)
+        if leaves_iphone_catalog(content):
+            offers = ()
+            entry = budget = None
+            ready_only = photos_sent = False
+            continue
         if message.get("role") == "user":
             if is_trade_in_request(content) or re.search(
                 r"\b(?:esquece|desisti|nao quero mais|outro modelo|mudei de ideia|ja comprei)\b",
@@ -38,13 +47,15 @@ def buying_context(history: list[dict[str, str]] | None) -> BuyingContext:
                 entry = budget = None
                 ready_only = photos_sent = False
             models = _requested_iphone_model_keys(content)
-            if models and offers:
-                offers = tuple(
-                    label for label in offers if _requested_iphone_model_keys(label) == models
-                )
-                if not offers:
-                    entry = budget = None
-                    ready_only = photos_sent = False
+            # A partial selection must never renumber the original list.
+            if (
+                models
+                and offers
+                and not any(_requested_iphone_model_keys(label) == models for label in offers)
+            ):
+                offers = ()
+                entry = budget = None
+                ready_only = photos_sent = False
             if re.search(
                 r"\b(?:sem entrada|sem dar entrada|sem sinal|nao vou dar entrada)\b", normalized
             ):
