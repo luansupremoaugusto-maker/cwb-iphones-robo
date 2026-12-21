@@ -1865,7 +1865,13 @@ def _installment_context_query(
 
     # A customer may select one unit from a broad offer, ask about delivery,
     # then ask for installments. Keep that selection ahead of the older list.
+    # A later quote for another model supersedes an older detailed request.
+    latest_offer_models = ()
     for item in reversed(history or []):
+        if item.get("role") == "assistant" and not latest_offer_models:
+            offer = _strip_unavailable_catalog_claims(item.get("content", ""))
+            if "R$" in offer:
+                latest_offer_models = _requested_iphone_model_keys(offer)
         if item.get("role") != "user":
             continue
         customer_context = item.get("content", "").strip()
@@ -1874,6 +1880,8 @@ def _installment_context_query(
         selected_models = _requested_iphone_model_keys(customer_context)
         if len(selected_models) != 1:
             continue
+        if latest_offer_models and selected_models[0] not in latest_offer_models:
+            break
         normalized_selection = _normalize(customer_context)
         # Asking for both conditions is a comparison, not a unit selection.
         selected_one_condition = (
