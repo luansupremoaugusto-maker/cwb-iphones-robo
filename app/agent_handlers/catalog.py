@@ -4,9 +4,13 @@ from __future__ import annotations
 
 import logging
 from types import SimpleNamespace
+from typing import Any
 
 from app.adapters.catalog_cache import _capacity_key as _stock_capacity_key
 from app.agent import (
+    _known_seminovo_price_confirmation_query,
+    _photo_price_selectors,
+    _catalog_offer_model_markers,
     AgentDecision,
     CASE_ACCESSORY_REPLY,
     _CATALOG_CONTEXT_ACKNOWLEDGEMENT_RE,
@@ -2693,5 +2697,71 @@ async def _try_product_availability(
     return AgentDecision(
         reply=reply,
         product_references=[reference for reference in references if reference],
+        confidence="high",
+    )
+
+
+async def _try_known_seminovo_price_confirmation(
+    self,
+    text: str,
+    history: list[dict[str, str]] | None,
+) -> AgentDecision | None:
+    query = _known_seminovo_price_confirmation_query(text, history)
+    requested_prices = _photo_price_selectors(text or "")
+    if query is None or len(requested_prices) != 1:
+        return None
+
+    family = _catalog_family(query)
+    model_markers = _catalog_offer_model_markers(query)
+    has_specific_model = (
+        family == "iphone"
+        and len(_requested_iphone_model_keys(query)) == 1
+    ) or any(re.search(r"\d", marker) for marker in model_markers)
+    if not has_specific_model:
+        return None
+
+    try:
+        candidates = await self.cache.search(query, limit=300)
+    except Exception:
+        return None
+
+    price_matches = []
+    for item in candidates:
+        if (
+            not _is_device_item(item)
+            or not _matches_requested_model(query, item)
+        ):
+            continue
+        item_name = _normalize(str(getattr(item, "name", "") or ""))
+        if any(
+            not re.search(rf"\b{re.escape(marker)}\b", item_name)
+            for marker in model_markers
+        ):
+            continue
+        try:
+            price_cents = round(float(getattr(item, "price_brl", None)) * 100)
+        except (TypeError, ValueError):
+            continue
+        if price_cents == requested_prices[0]:
+            price_matches.append(item)
+
+    if len(price_matches) != 1:
+        return None
+
+    item = price_matches[0]
+    item_condition = _normalize(
+        f"{getattr(item, 'name', '')} {getattr(item, 'condition', '')}"
+    )
+    if (
+        not _is_available_item(item)
+        or _is_sealed_item(item)
+        or not _has_seminovo_reference(item_condition)
+    ):
+        return None
+
+    reference = str(getattr(item, "external_id", "") or "")
+    return AgentDecision(
+        reply="Isso 😊 Esse valor corresponde à opção seminova disponível que te informei.",
+        product_references=[reference] if reference else [],
         confidence="high",
     )

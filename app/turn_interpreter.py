@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
 import time
 
@@ -352,21 +353,25 @@ class TurnInterpreter:
                 current,
             ]
         )
+        return await self._run_interpreter(self.turn_interpreter, prompt, "turn_interpreter", TurnInterpretation)
+
+    async def _run_interpreter(self, agent, prompt, stage, schema):
         started_at = time.perf_counter()
         try:
-            result = await Runner.run(self.turn_interpreter, prompt, max_turns=1)
+            call = Runner.run(agent, prompt, max_turns=1)
+            result = await asyncio.wait_for(call, timeout=12) if stage.startswith("offer_plan_") else await call
         except Exception as exc:
-            self._record_model_run("turn_interpreter", started_at, error=exc)
+            self._record_model_run(stage, started_at, error=exc)
             # A failed interpretation should leave the established deterministic
             # handlers available for this turn.
             return None
-        self._record_model_run("turn_interpreter", started_at, result=result)
+        self._record_model_run(stage, started_at, result=result)
         try:
             output = result.final_output
             return (
                 output
-                if isinstance(output, TurnInterpretation)
-                else TurnInterpretation.model_validate(output)
+                if isinstance(output, schema)
+                else schema.model_validate(output)
             )
         except Exception:
             return None

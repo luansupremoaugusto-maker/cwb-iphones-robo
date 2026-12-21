@@ -345,7 +345,7 @@ _PAGE_TEMPLATE = """<!doctype html>
       <h3 style="margin-top:18px">Por etapa e modelo · últimos 30 dias</h3>
       <div class="table-wrap compact-table usage-table">
         <table>
-          <thead><tr><th>Etapa</th><th>Modelo</th><th>Chamadas</th><th>Solicitações</th><th>Entrada</th><th>Saída</th><th>Total</th><th>Sem tokens</th><th>Falhas</th></tr></thead>
+          <thead><tr><th>Etapa</th><th>Modelo</th><th>Chamadas</th><th>Solicitações</th><th>Entrada</th><th>Saída</th><th>Total</th><th>Sem tokens</th><th>Falhas</th><th>Tempo médio</th><th>Estimativa (USD)</th></tr></thead>
           <tbody id="llm-usage-stage-body"></tbody>
         </table>
       </div>
@@ -633,6 +633,8 @@ _PAGE_TEMPLATE = """<!doctype html>
       const auditText = (item) => [item.event_type, item.subject, JSON.stringify(item.detail || {})].join(" ").toLocaleLowerCase();
       const llmStageLabels = {
         turn_interpreter: "Interpretação de contexto",
+        offer_plan_low: "Escolha de oferta (baixo)",
+        offer_plan_medium: "Escolha de oferta (médio)",
         customer_agent: "Resposta ao cliente",
         audio_transcription: "Transcrição de áudio",
         image_analysis: "Análise de imagem"
@@ -1108,13 +1110,13 @@ _PAGE_TEMPLATE = """<!doctype html>
         stageBody.replaceChildren();
         (data.stages || []).forEach((item) => {
           const row = document.createElement("tr");
-          [llmStageLabels[item.stage] || item.stage, item.model, formatCount(item.calls), formatCount(item.requests), formatCount(item.input_tokens), formatCount(item.output_tokens), formatCount(item.total_tokens), formatCount(item.unknown_token_calls), formatCount(item.errors)].forEach((value) => appendCell(row, value));
+          [llmStageLabels[item.stage] || item.stage, item.model, formatCount(item.calls), formatCount(item.requests), formatCount(item.input_tokens), formatCount(item.output_tokens), formatCount(item.total_tokens), formatCount(item.unknown_token_calls), formatCount(item.errors), item.calls ? formatCount(item.duration_ms_total / item.calls) + " ms" : "—", item.estimated_usd == null ? "—" : item.estimated_usd.toFixed(6)].forEach((value) => appendCell(row, value));
           stageBody.append(row);
         });
         if (!stageBody.children.length) {
           const row = document.createElement("tr");
           const cell = appendCell(row, "Nenhuma chamada registrada neste período.");
-          cell.colSpan = 9;
+          cell.colSpan = 11;
           stageBody.append(row);
         }
 
