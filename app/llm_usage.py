@@ -1,11 +1,46 @@
 from __future__ import annotations
 
 import logging
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
 from collections.abc import Callable, Mapping
 from typing import Any
 
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass
+class ConversationUsage:
+    previous: int = 0
+    threshold: int = 0
+    tokens: int = 0
+    requests: int = 0
+    unknown: int = 0
+    duration_ms: int = 0
+
+    @property
+    def economy(self):
+        return self.threshold > 0 and self.previous + self.tokens >= self.threshold
+
+
+_current: ContextVar[ConversationUsage | None] = ContextVar("conversation_usage", default=None)
+
+
+@contextmanager
+def measure_conversation():
+    usage = ConversationUsage()
+    token = _current.set(usage)
+    try:
+        yield usage
+    finally:
+        _current.reset(token)
+
+
+def economy_mode() -> bool:
+    usage = _current.get()
+    return bool(usage and usage.economy)
 
 
 def _get(value: Any, name: str, default: Any = None) -> Any:
@@ -66,9 +101,15 @@ def record_llm_usage_safely(
     requests_fallback: int | None = None,
     error: Exception | None = None,
 ) -> None:
+    metrics = usage_metrics(usage, requests_fallback=requests_fallback)
+    current = _current.get()
+    if current is not None:
+        current.tokens += metrics["total_tokens"] or 0
+        current.requests += metrics["requests"] or 1
+        current.unknown += int(metrics["total_tokens"] is None)
+        current.duration_ms += max(0, duration_ms)
     if recorder is None:
         return
-    metrics = usage_metrics(usage, requests_fallback=requests_fallback)
     try:
         recorder(
             stage=stage,

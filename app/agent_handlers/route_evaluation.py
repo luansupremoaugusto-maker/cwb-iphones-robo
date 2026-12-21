@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from app.safety import protect_customer_decision
 from app.schemas import AgentDecision
+from app.service_plans import collect_profile, profile_followup
+from app.llm_usage import economy_mode
 from app.trade_in import (
     DOWNGRADE_EVALUATION_REPLY,
     DOWNGRADE_MODEL_QUESTION,
@@ -47,7 +49,12 @@ async def route_evaluation(self, text, history, image_description, trade_target)
             handoff_reason=TRADE_IN_REASON,
             confidence="high",
         )
-    if unlabeled_form_response or is_trade_in_requested_value_response(text, history):
+    profile_active = (
+        self.turn_interpreter is not None and self.settings.trade_profile_enabled
+        and self.settings.service_planning_enabled and not image_description and not trade_target
+        and not economy_mode() and profile_followup(text, history)
+    )
+    if unlabeled_form_response or (not profile_active and is_trade_in_requested_value_response(text, history)):
         return AgentDecision(
             reply=TRADE_IN_NEGOTIATION_REPLY,
             handoff=True,
@@ -93,6 +100,10 @@ async def route_evaluation(self, text, history, image_description, trade_target)
             handoff=False,
             confidence="high",
         )
+    if profile_active:
+        profile = await collect_profile(self, text, history)
+        if profile is not None:
+            return profile
     if is_trade_in_partial_device_profile(text, history):
         decision = await self._run_customer_agent(text, history, image_description)
         if decision is not None and not decision.product_references:

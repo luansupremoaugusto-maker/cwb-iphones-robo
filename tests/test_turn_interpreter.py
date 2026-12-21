@@ -622,3 +622,118 @@ def test_customer_accepts_order_after_ready_only():
     assert buying_context(history).ready_only
     history.append({"role": "user", "content": "Pode ser por encomenda, não precisa ser pronta entrega"})
     assert not buying_context(history).ready_only
+
+
+def _service_with_plan(tmp_path, monkeypatch, output):
+    from app.turn_interpreter import build_turn_interpreter
+    service, _ = _stocked_agent(tmp_path, monkeypatch, None)
+    service.faq = FAQStore(Settings().faq_file)
+    service.turn_interpreter = build_turn_interpreter(service.settings)
+    calls = []
+    async def run(agent, prompt, **kwargs):
+        calls.append((agent.output_type.__name__, agent.model_settings.reasoning.effort))
+        return SimpleNamespace(final_output=output)
+    monkeypatch.setattr("app.agent.Runner.run", run)
+    return service, calls
+
+
+@pytest.mark.asyncio
+async def test_trade_profile_requires_customer_evidence(tmp_path, monkeypatch):
+    service, calls = _service_with_plan(tmp_path, monkeypatch, {
+        "answers": [{"field": field, "quote": quote} for field, quote in [
+            ("model", "iPhone 13"), ("capacity", "128 GB"), ("color", "preto"),
+            ("battery", "84%"), ("repairs", "nunca aberto"), ("origin", "comprei novo"),
+            ("accessories", "caixa e cabo"), ("screen", "sem riscos"),
+        ]], "conflicting_devices": False,
+    })
+    result = await service.respond(
+        "iPhone 13 128 GB preto, 84% de bateria, nunca aberto, comprei novo",
+        [{"role": "assistant", "content": TRADE_IN_FORM}, {"role": "user", "content": "caixa e cabo"}],
+    )
+    assert calls == [("Profile", "low")]
+    assert "tela" in result.reply and "acessórios" not in result.reply
+    assert "capacidade" not in result.reply and "bateria" not in result.reply
+    assert not result.handoff and not result.product_references
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("message,topics,expected", [
+    ("Vocês entregam e emitem nota fiscal?", ["delivery", "invoice"], ["Sedex", "nota fiscal"]),
+    ("Como pagar e retirar?", ["payment", "pickup"], ["retirar", "crédito"]),
+    ("Como agendar visita para retirada?", ["visit", "pickup"], ["retirar"]),
+])
+async def test_service_plan_combines_faq(tmp_path, monkeypatch, message, topics, expected):
+    service, calls = _service_with_plan(tmp_path, monkeypatch, {
+        "topics": topics, "needs_human": False, "uncertain": False,
+    })
+    decision = await service.respond(message)
+    assert calls == [("PolicyPlan", "low")]
+    assert all(word in decision.reply for word in expected)
+    assert "agendamento confirmado" not in decision.reply.lower()
+
+
+@pytest.mark.asyncio
+async def test_recommendation_filters_availability_and_budget(tmp_path, monkeypatch):
+    service, calls = _service_with_plan(tmp_path, monkeypatch, {
+        "priority": "battery", "objection": "none", "needs_clarification": False,
+    })
+    for item, battery in zip(service.cache.items, [90, 100, 96]):
+        item.battery_health = battery
+    service.cache.items[2].quantity = 0
+    decision = await service.respond("Que iPhone você recomenda até 3300 com bateria boa?")
+    assert calls == [("SalesPlan", "medium")]
+    assert decision.product_references == ["15-preto-128"]
+    assert "90%" in decision.reply and "3.000" in decision.reply
+    assert "3.500" not in decision.reply
+
+
+@pytest.mark.asyncio
+async def test_sales_objection_uses_only_approved_warranty(tmp_path, monkeypatch):
+    service, calls = _service_with_plan(tmp_path, monkeypatch, {
+        "priority": "warranty", "objection": "condition", "needs_clarification": False,
+    })
+    decision = await service.respond("Tenho medo de comprar um iPhone seminovo")
+    assert calls == [("SalesPlan", "low")]
+    assert service.faq.get("warranty") in decision.reply
+    assert not decision.handoff
+
+
+@pytest.mark.asyncio
+async def test_direct_plan_avoids_second_call(tmp_path, monkeypatch):
+    service, calls = _stocked_agent(tmp_path, monkeypatch, TurnInterpretation(
+        intents=["photos", "installments"], photo_product="iPhone 15 azul 128 GB",
+        installment_product="iPhone 15 azul 128 GB", confidence="high",
+    ))
+    async def unexpected(*args, **kwargs):
+        pytest.fail("unnecessary second call")
+    monkeypatch.setattr(service, "_run_customer_agent", unexpected)
+    decision = await service.respond("Me manda fotos do iPhone 15 azul 128 GB e simula em 12x")
+    assert len(calls) == 1
+    assert decision.image_urls == ["https://photos.example/Azul-128.jpg"]
+    assert "18x de " in decision.reply
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("payment,expected", [
+    ("metade no Pix e metade no cartão", "1.600"),
+    ("1000 no Pix e o restante no cartão", "2.200"),
+])
+async def test_contextual_split_payments(tmp_path, monkeypatch, payment, expected):
+    service, calls, _ = _planned_agent(tmp_path, monkeypatch, ["installments"])
+    decision = await service.respond("Simula o segundo com " + payment, [_OFFERS])
+    assert len(calls) == 1
+    assert expected in decision.reply
+    assert all(f"{n}x de " in decision.reply for n in range(1, 19))
+
+
+@pytest.mark.asyncio
+async def test_economy_skips_optional_plans_and_lowers_effort(tmp_path, monkeypatch):
+    from app.llm_usage import measure_conversation
+    from app.service_plans import service_plan
+    service, calls, _ = _planned_agent(tmp_path, monkeypatch, ["photos", "installments"])
+    with measure_conversation() as usage:
+        usage.previous = usage.threshold = 5000
+        assert await service_plan(service, "Recomenda um iPhone até 3000?", None) is None
+        result = await service.respond("Manda fotos do segundo e simula em 12x", [_OFFERS])
+        assert calls[0][0] == "low" and usage.requests == 1
+        assert "18x de " in result.reply

@@ -13,6 +13,7 @@ from app.admin import AdminCommandService, admin_role_allows
 from app.agent import DEVICE_REPAIR_HISTORY_REASON, AgentService, standalone_greeting
 from app.agent_rules.store import RECESS_NOTICE, _office_recess, _delivery_or_pickup_reply, _is_seller_handoff_request
 from app.config import Settings, normalize_phone
+from app.llm_usage import ConversationUsage, measure_conversation
 from app.schemas import AgentDecision, IncomingMessage
 from app.storage.database import Repository, utc_now
 
@@ -364,6 +365,13 @@ class MessageProcessor:
     async def _process_phone_batch(
         self, phone: str, incoming_messages: list[IncomingMessage], *, business_greeted: bool = False
     ) -> None:
+        with measure_conversation() as usage:
+            await self._respond_to_batch(phone, incoming_messages, business_greeted, usage)
+
+    async def _respond_to_batch(
+        self, phone: str, incoming_messages: list[IncomingMessage],
+        business_greeted: bool, usage: ConversationUsage,
+    ) -> None:
         first = incoming_messages[0]
         last = incoming_messages[-1]
         self.repository.get_or_create_conversation(phone, first.chat_name)
@@ -443,6 +451,16 @@ class MessageProcessor:
             # The native welcome has already answered this greeting.
             return
 
+        if self.settings.adaptive_usage_enabled:
+            usage.threshold = self.settings.conversation_soft_tokens
+            if previous_history:
+                try:
+                    usage.previous = self.repository.recent_agent_tokens(
+                        phone, protocol, utc_now() - AGENT_CONTEXT_WINDOW
+                    )
+                except Exception:
+                    # A metrics outage must not prevent customer service.
+                    usage.previous = 0
         text_parts: list[str] = []
         image_descriptions: list[str] = []
         try:
@@ -549,6 +567,12 @@ class MessageProcessor:
                 "protocol": protocol,
                 "message_ids": stored_message_ids,
                 "history_message_count": len(previous_history),
+                "llm_tokens": usage.tokens,
+                "llm_requests": usage.requests,
+                "llm_unknown_calls": usage.unknown,
+                "llm_duration_ms": usage.duration_ms,
+                "llm_session_tokens": usage.previous + usage.tokens,
+                "llm_economy": usage.economy,
                 "handoff": decision.handoff,
                 "confidence": decision.confidence,
                 "reason": decision.handoff_reason,

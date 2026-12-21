@@ -183,3 +183,20 @@ O histórico já segregado por cliente fornece até 12 mensagens das últimas 12
 O modelo escolhe ações de catálogo, fotos e simulação para uma oferta por vez. A validação exige compatibilidade com o texto e com a unidade atual. Um plano ambíguo, inválido ou sem resposta em 12 segundos gera um pedido de confirmação. As regras de avaliação, transferência e parcelamento continuam no código.
 
 O painel de uso mostra as etapas offer_plan_low e offer_plan_medium. Compare chamadas, duração média, falhas e tokens por modelo. O valor estimado em USD usa os preços padrão do GPT-6 Luna de US$ 0,10 para entrada, US$ 0,01 para entrada em cache e US$ 0,50 para saída por milhão de tokens. Não inclui custos de gravação de cache ou diferenças de faixa de serviço. Verifique as tarifas em [OpenAI](https://developers.openai.com/api/docs/models/gpt-6-luna). Outros modelos ou registros incompletos não recebem estimativa.
+
+## Assistência contextual e consumo
+
+As opções a seguir vêm habilitadas. Use false no ambiente do aplicativo e do worker e recrie os processos para desligar uma função. A mudança dispensa migração.
+
+| Variável | Efeito |
+| --- | --- |
+| SERVICE_PLANNING_ENABLED | Ativa a seleção de políticas, recomendações e ficha por respostas parciais |
+| DIRECT_EXECUTION_ENABLED | Reaproveita intenções validadas antes de chamar o agente geral |
+| TRADE_PROFILE_ENABLED | Após o envio do formulário, identifica campos com evidências literais do cliente. A avaliação de preço permanece humana |
+| STRUCTURED_IMAGES_ENABLED | Extrai atributos visíveis na própria chamada de visão |
+| CONTEXT_PAYMENTS_ENABLED | Amplia o planejador de ofertas para divisão entre Pix e cartão. Requer OFFER_PLANNING_ENABLED |
+| POLICY_PLANNING_ENABLED | Combina tópicos aprovados de FAQ, entrega, retirada e visita |
+| SALES_ADVICE_ENABLED | Interpreta preferências e objeções para selecionar até três iPhones elegíveis |
+| ADAPTIVE_USAGE_ENABLED | Reduz esforço e desativa planos opcionais ao atingir o limiar por atendimento |
+
+CONVERSATION_SOFT_TOKENS tem valor inicial 12000. O cálculo soma tokens conhecidos dos lotes respondidos nas últimas 12 horas do mesmo protocolo e telefone e os tokens já observados no lote atual. O limiar não é um bloqueio financeiro. Uma chamada pode ultrapassá-lo. Chamadas sem contagem são registradas separadamente. O atendimento mantém as regras locais e pode recorrer ao agente com esforço baixo. O consumo por lote fica no evento agent_response (llm_tokens, llm_requests, llm_duration_ms, llm_unknown_calls, llm_session_tokens, llm_economy). Acompanhe custo estimado por etapa no painel. Para comparar com a meta de 20%, use janelas equivalentes de volume e perfil de atendimentos, normalizando o gasto por protocolo. A meta depende de medições reais.

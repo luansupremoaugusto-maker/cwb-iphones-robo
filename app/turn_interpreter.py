@@ -320,6 +320,11 @@ class TurnInterpreter:
                 False,
                 AgentDecision(reply=question, confidence=interpretation.confidence),
             )
+        if self.settings.direct_execution_enabled and not image_description and not interpretation.needs_clarification:
+            decision = await self._execute_interpretation(interpretation, text, history)
+            if decision is not None:
+                from app.safety import protect_customer_decision
+                return interpretation, False, protect_customer_decision(self._sanitize_image_urls(decision))
         decision = await self._run_customer_agent(
             text,
             history,
@@ -329,6 +334,27 @@ class TurnInterpreter:
         if decision is not None and decision.confidence == "low":
             decision = None
         return interpretation, True, decision
+
+    async def _execute_interpretation(self, reading, text, history):
+        """Use original customer text for all filters. Never execute a model-supplied query."""
+        from app.agent_handlers.photo_requests import resolve_photo_request
+        if reading.future_or_hypothetical_interest or reading.rejected_suggestions:
+            return None
+        intents = set(reading.intents)
+        if intents == {"catalog"} and reading.catalog_product and _requested_iphone_model_keys(text):
+            if _variant(text) == _variant(reading.catalog_product):
+                return await self._try_product_availability(
+                    text, history=history, report_unavailable_models=True, offer_other_models=False
+                )
+        if intents == {"photos", "installments"} and reading.photo_product and reading.installment_product:
+            if (_is_photo_installment_simulation_request(text) and _requested_iphone_model_keys(text)
+                    and _variant(text) == _variant(reading.photo_product) == _variant(reading.installment_product)):
+                return await resolve_photo_request(self, text, history, None)
+        if intents == {"visit"}:
+            return self._try_visit_scheduling(text, history)
+        if intents == {"store_information"}:
+            return self._try_delivery_or_pickup(text, history) or self._try_store_hours(text)
+        return None
 
     async def _interpret_turn(
         self,
@@ -359,7 +385,7 @@ class TurnInterpreter:
         started_at = time.perf_counter()
         try:
             call = Runner.run(agent, prompt, max_turns=1)
-            result = await asyncio.wait_for(call, timeout=12) if stage.startswith("offer_plan_") else await call
+            result = await asyncio.wait_for(call, timeout=12) if stage != "turn_interpreter" else await call
         except Exception as exc:
             self._record_model_run(stage, started_at, error=exc)
             # A failed interpretation should leave the established deterministic
