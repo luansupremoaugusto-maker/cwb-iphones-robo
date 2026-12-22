@@ -3262,6 +3262,32 @@ async def test_iphone_list_after_specific_seminovo(tmp_path, request_text, inclu
 
 
 @pytest.mark.asyncio
+async def test_which_iphones_to_buy_lists_all_available_units(tmp_path):
+    settings = Settings(google_sheets_enabled=True, mercado_cache_ttl_seconds=60)
+    sealed = SealedCatalog()
+    sealed.items = [_sealed_item("new", "iPhone 18 Pro", "256 GB", 8600)]
+    cache = StoreCatalogCache(
+        EmptyMercadoClient(), settings, cache_path=tmp_path / "inventory.json", sealed_cache=sealed,
+    )
+    cache.items = [
+        InventoryItem(
+            external_id=str(i), name=f"iPhone {model}", category="Celular", capacity="128 GB",
+            color="PRETO", condition="SEMINOVO", availability="Disponivel para venda",
+            quantity=1, price_brl=2000 + i, search_text=f"iphone {model} preto 128 gb celular seminovo",
+        )
+        for i, model in enumerate([14, 14, 14, 14, 14, 13, 15, 16])
+    ]
+    cache.last_refresh = time.time()
+    agent = AgentService(cache, FAQStore(settings.faq_file), settings, offline=True)
+    response = await agent.respond("Oi!!\nBoa tarde\nQueria saber quais iPhones você tem pra comprar?")
+    assert not response.handoff and not response.image_urls
+    reply = response.reply.upper()
+    assert "IPHONE 14" in reply and reply.count("PRETO") >= 8
+    for model in ("13", "15", "16", "18 PRO"):
+        assert f"IPHONE {model}" in reply
+
+
+@pytest.mark.asyncio
 async def test_generic_iphone_list_filters_an_explicit_capacity(tmp_path):
     settings = Settings(google_sheets_enabled=True, mercado_cache_ttl_seconds=60)
     sealed = SealedCatalog()
