@@ -484,9 +484,16 @@ def _is_generic_iphone_list_request(text: str) -> bool:
         r"\b(?:qual|quais)(?:\s+modelos?)?(?:\s+(?:voce|voces|vc|vcs))?\s+tem\b",
         normalized,
     )
+    asks_stock_to_buy = re.search(
+        r"\bquais\s+(?:modelos\s+de\s+)?iphones?\s+(?:que\s+)?"
+        r"(?:(?:voce|voces|vc|vcs)\s+)?tem\s+(?:disponiveis\s+)?"
+        r"(?:pra|para)\s+(?:eu\s+)?comprar[?!.]*$",
+        normalized,
+    )
     if (
         re.search(r"\bate\b", normalized)
         or (not asks_which_iphones and re.search(r"\b(?:preciso|necessito) de\b", normalized))
+        or ("comprar" in normalized and not asks_stock_to_buy)
         or any(
             marker in normalized
             for marker in (
@@ -494,7 +501,6 @@ def _is_generic_iphone_list_request(text: str) -> bool:
                 "em torno de",
                 "cerca de",
                 "por volta de",
-                "comprar",
                 "retirar",
                 "aparelho",
                 "unidade",
