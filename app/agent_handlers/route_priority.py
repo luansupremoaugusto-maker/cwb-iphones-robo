@@ -193,7 +193,15 @@ async def route_priority(self, text, history, image_description, quoted_offer) -
             r"(?:usados|semi[ -]?novos)[.!?]*",
             normalized_text,
         )
-        if used_condition or re.fullmatch(
+        used_prices = re.fullmatch(
+            r"(?:(?:oi|ola|opa|bom dia|boa tarde|boa noite)[,.!?\s]+)?"
+            r"(?:(?:gostaria de|queria|quero) (?:saber |ver )?|"
+            r"(?:me )?(?:manda|envia|passa) |quais (?:sao )?)?"
+            r"(?:os? )?(?:precos?|valor(?:es)?) (?:de|dos) (?:iphones? )?"
+            r"(?:semi[ -]?novos|usados)(?: disponiveis)?[.!?]*",
+            normalized_text,
+        )
+        if used_condition or used_prices or re.fullmatch(
             r"(?:(?:oi|ola|opa)[,.!? ]+)?(?:tudo bem[,.!? ]+)?"
             r"(?:(?:(?:gostaria|queria) de|quero) saber se )?"
             r"(?:(?:voce|voces|vc|vcs|a loja) )?"

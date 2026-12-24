@@ -3189,6 +3189,28 @@ async def test_generic_iphone_models_request_lists_every_iphone_without_other_ca
     assert "LACRADO" not in seminovos.reply.upper()
     assert "MACBOOK" not in seminovos.reply.upper()
 
+    cache.items.append(
+        cache.items[-1].model_copy(update={"external_id": "extra", "color": "VERDE"})
+    )
+    complete = await agent.respond("Todos os seminovos")
+    assert complete.reply.count("| Bat:") == 6
+    for price_request in (
+        "Gostaria de saber os valores dos seminovos",
+        "Olá\nGostaria de saber os valores dos seminovos",
+        "Preços de semi novos?",
+        "Me manda os valores dos seminovos disponíveis",
+    ):
+        prices = await agent.respond(
+            price_request,
+            history=[
+                {"role": "user", "content": "Olá"},
+                {"role": "assistant", "content": "Cwb.iphones agradece seu contato. Como podemos ajudar?"},
+            ],
+        )
+        assert not prices.handoff
+        assert prices.reply == complete.reply, price_request
+    cache.items.pop()
+
     history = [
         {"role": "user", "content": "Gostaria de um iPhone 15"},
         {"role": "user", "content": "128"},
