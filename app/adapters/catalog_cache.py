@@ -19,6 +19,12 @@ from app.installments import (
 )
 
 
+# Preserve the spelling of "16e como ..." when splitting digits from words.
+# Only a separate "e" can introduce the next question.
+_QUESTION_START = r"(?:como|quanto|qual|quais|quando|onde|tem|voces|aceita|faz|pode|queria|gostaria)\b"
+_QUESTION_AFTER_MODEL = rf"(?!(?<=\s)e\s+{_QUESTION_START})"
+
+
 def _normalize(value: str) -> str:
     # Keep the Portuguese copula in phrases such as "15 é original" from
     # becoming the model alias "15 e" during accent removal.
@@ -27,7 +33,7 @@ def _normalize(value: str) -> str:
         char for char in unicodedata.normalize("NFKD", value) if not unicodedata.combining(char)
     )
     normalized = re.sub(r"\s+", " ", without_accents).strip().lower()
-    normalized = re.sub(r"(?<=\d)(?=[a-z])", " ", normalized)
+    normalized = re.sub(rf"(?<=\d)(?!e\s+{_QUESTION_START})(?=[a-z])", " ", normalized)
     return re.sub(r"\bpro[\W_]*max\b", "pro max", normalized)
 
 
@@ -55,10 +61,6 @@ _INSTALLMENT_CONDITION_OVERRIDE_RE = re.compile(
     r"(?im)^\s*__installment_condition_override__\s*:\s*(used|sealed)\s*$"
 )
 
-
-# A spaced "e" introducing a question joins clauses. Keep attached 16e
-# and spaced product labels such as "16 E 128 GB" intact.
-_QUESTION_AFTER_MODEL = r"(?!(?<=\s)e\s+(?:como|quanto|qual|quais|quando|onde|tem|voces|aceita|faz|pode|queria|gostaria)\b)"
 
 _MODEL_PATTERN = re.compile(
     r"\b(?:iphone\s*)?(?:(?P<number>\d{1,2})"
@@ -315,7 +317,7 @@ def _matches_requested_family(query: str, item: Any) -> bool:
 def _requested_iphone_model_key(value: Any) -> tuple[int | str, str] | None:
     normalized = _score_text(value)
     if re.search(r"\biphones?\b", normalized) and not re.search(
-        r"\biphones?\s+(?:\d{1,2}\b|(?:xr|air|duo)\b)", normalized
+        r"\biphones?\s+(?:\d{1,2}e?\b|(?:xr|air|duo)\b)", normalized
     ) and not _REVERSED_IPHONE_MODEL_PATTERN.search(normalized):
         return None
     target = _model_key(value)
@@ -484,7 +486,7 @@ def _requested_iphone_model_keys(value: Any) -> tuple[tuple[int | str, str], ...
         line = re.sub(r"^\s*[-•*]\s*", "", raw_line)
         line_normalized = _normalize(line)
         if not re.match(
-            r"^\s*(?:iphone\s+(?:\d{1,2}\b|(?:xr|air|duo)\b)|"
+            r"^\s*(?:iphone\s+(?:\d{1,2}e?\b|(?:xr|air|duo)\b)|"
             r"\d{1,2}\s+(?:pro\s+max|pro|max|plus|mini|air|e)\b)",
             line_normalized,
         ):
