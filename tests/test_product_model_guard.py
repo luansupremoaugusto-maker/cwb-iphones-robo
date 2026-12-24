@@ -9927,3 +9927,30 @@ async def test_watch_stock_filter_applies_with_another_requested_family(tmp_path
     assert "R$ 2.000,00" not in decision.reply
     order = await agent.respond("Tem Apple Watch SE 3 por encomenda?")
     assert order.product_references == ["watch-se3"]
+
+async def test_price_and_how_it_works_keeps_base_iphone(tmp_path):
+    agent = build_agent(tmp_path)
+    agent.cache.items = [
+        InventoryItem(
+            external_id=name, name=name, category="Celular", capacity="128 GB",
+            color="Meia Noite", source="mercado_phone", condition="seminovo",
+            availability="Disponivel para venda", quantity=1, price_brl=price,
+            search_text=f"{name} 128 gb seminovo",
+        )
+        for name, price in [("iPhone 14", 2080), ("iPhone 14 Pro", 3160)]
+    ]
+    query = "Oi\nQueria saber o valor dos iPhone 14 e como funciona"
+    decision = await agent.respond(query)
+    assert decision.product_references == ["iPhone 14"]
+    assert not decision.handoff
+    assert "formas de pagamento" in decision.reply
+    assert "2.080" in decision.reply
+    assert "3.160" not in decision.reply
+    assert "localizei" not in decision.reply
+
+
+def test_conjunction_does_not_change_iphone_variant():
+    assert _requested_iphone_model_keys("iPhone 16 e quanto custa?") == ((16, ""),)
+    assert _requested_iphone_model_keys("14 e 15 e como funciona?") == ((14, ""), (15, ""))
+    assert _requested_iphone_model_keys("iPhone 16e como funciona?") == ((16, "e"),)
+    assert _requested_iphone_model_keys("iPhone 16 E 128 GB") == ((16, "e"),)
