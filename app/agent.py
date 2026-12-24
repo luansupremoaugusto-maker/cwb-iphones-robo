@@ -450,6 +450,13 @@ class AgentService(CustomerAI, TurnInterpreter, TradeInHandlers):
             return AgentDecision(reply=_recess_reply(), confidence="high")
         decision = await self._respond(text, history, image_description)
         reply = decision.reply
+        if (
+            decision.product_references
+            and not decision.handoff
+            and re.search(r"\b(?:valor|preco)\b.*\be como funciona[?!. ]*$", _normalize(text), re.S)
+            and not reply.rstrip().endswith("?")
+        ):
+            reply += "\n\nVocê quer saber como fazer a compra, quais são as formas de pagamento ou como funciona a entrega?"
         if re.search(r"\b18\s*x\b|\b18 vezes\b|\bmaquina fisica\b", _normalize(reply)):
             if recess and "04/01" not in reply and reply != self.faq.get("pagamento"):
                 reply = "Atendimento presencial a partir de 04/01/2027 às 9h.\n\n" + reply

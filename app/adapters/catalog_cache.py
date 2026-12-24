@@ -56,10 +56,14 @@ _INSTALLMENT_CONDITION_OVERRIDE_RE = re.compile(
 )
 
 
+# A spaced "e" introducing a question joins clauses. Keep attached 16e
+# and spaced product labels such as "16 E 128 GB" intact.
+_QUESTION_AFTER_MODEL = r"(?!(?<=\s)e\s+(?:como|quanto|qual|quais|quando|onde|tem|voces|aceita|faz|pode|queria|gostaria)\b)"
+
 _MODEL_PATTERN = re.compile(
     r"\b(?:iphone\s*)?(?:(?P<number>\d{1,2})"
     r"(?:\s*(?P<variant>pro\s+max|pro|max|plus|mini|air|"
-    r"e(?!\s+(?:(?:o|a|um|uma|do|da|dos|das|no|na)\s+)?"
+    rf"{_QUESTION_AFTER_MODEL}e(?!\s+(?:(?:o|a|um|uma|do|da|dos|das|no|na)\s+)?"
     r"(?:iphone\s*)?\d{1,2}\b"
     r"|\s+eu\b)))?|"
     r"(?P<legacy>xr|(?<=iphone )(?:air|duo)))\b",
@@ -81,7 +85,7 @@ def _canonicalize_reversed_iphone_models(text: str) -> str:
 _SHARED_MODEL_VARIANT_PATTERN = re.compile(
     r"(?<!\w)(?P<numbers>1[0-9](?:\s+1[0-9]|\s*(?:[,/;]|\b(?:e|ou|or)\b)\s*1[0-9])+)"
     r"\s+(?P<variant>pro\s+max|pro|max|plus|mini|air|"
-    r"e(?!\s+(?:(?:o|a|um|uma|do|da|dos|das|no|na)\s+)?"
+    rf"{_QUESTION_AFTER_MODEL}e(?!\s+(?:(?:o|a|um|uma|do|da|dos|das|no|na)\s+)?"
     r"(?:iphone\s*)?\d{1,2}\b))\b",
     flags=re.IGNORECASE,
 )
