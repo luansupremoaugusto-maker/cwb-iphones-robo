@@ -6,7 +6,7 @@ import hashlib
 import re
 
 from app.adapters.catalog_cache import _battery_key
-from app.agent_rules.photo_context import photo_option_index
+from app.agent_rules.photo_context import photo_option_index, photo_option_rows
 from app.agent import (
     AgentDecision,
     MAX_PRODUCT_PHOTOS,
@@ -54,8 +54,7 @@ async def _try_product_photos(
 ) -> AgentDecision | None:
     option = photo_option_index(text, history)
     if option is not None:
-        section = history[-1]["content"].rsplit("em mais de uma opção:", 1)[-1]
-        option_rows = re.findall(r"^• .+$", section, re.M)
+        option_rows = photo_option_rows(history)
         if len(history) < 2 or history[-2].get("role") != "user":
             return AgentDecision(reply="Qual aparelho você quer ver nas fotos?", confidence="medium")
         if photo_option_index(history[-2]["content"], history[:-2]) is not None:

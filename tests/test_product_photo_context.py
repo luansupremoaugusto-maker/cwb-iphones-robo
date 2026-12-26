@@ -2752,12 +2752,14 @@ async def test_midnight_photo_twins(tmp_path, choice, expected):
         assert not changed.product_references
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("clarification", [True, False])
+@pytest.mark.parametrize("clarification", [True, False, "delivery"])
 async def test_photo_option_after_clarification_or_price_list(tmp_path, clarification):
     agent = _build_agent(tmp_path)
     history = _model_history()
     request = "quero fotos e preços do iPhone 15 Pro Max seminovo"
-    if clarification:
+    if clarification == "delivery":
+        request = "quero fotos do iPhone 15 Pro Max seminovo e informações sobre entrega"
+    elif clarification:
         history.extend([
             {"role": "user", "content": "Pode me mandar fotos"},
             {"role": "assistant", "content": "Você quer novo ou seminovo?"},

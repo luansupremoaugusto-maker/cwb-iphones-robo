@@ -226,11 +226,20 @@ def _has_photo_request_in_history(
     return False
 
 
-def photo_option_index(text, history) -> int | None:
+def photo_option_rows(history) -> list[str]:
     if not history or history[-1].get("role") != "assistant":
-        return None
+        return []
     prompt = history[-1].get("content", "")
-    if not prompt.endswith(("Qual capacidade você quer que eu envie nas fotos?", "Qual opção você quer ver nas fotos?")):
+    section = re.search(
+        r"em mais de uma opção:\n((?:• [^\n]+\n)+)"
+        r"(?:Qual capacidade você quer que eu envie nas fotos|Qual opção você quer ver nas fotos)\?",
+        prompt,
+    )
+    return section[1].splitlines() if section else []
+
+
+def photo_option_index(text, history) -> int | None:
+    if not photo_option_rows(history):
         return None
     match = re.fullmatch(r"(?:a )?(primeira|segunda|terceira|quarta|quinta)(?: opcao)?", _normalize(text))
     if not match:
