@@ -6409,3 +6409,5 @@ def test_owned_phone_sale_requires_ownership_and_device():
     assert not is_trade_in_request("Vocês têm um 16e pra vende?")
     assert not is_trade_in_request("Tenho uma capa de 16e pra vende")
     assert not is_trade_in_request("Tenho 16 anos pra vender")
+    assert not is_trade_in_request("Tenho um celular pra vende, é um Motorola")
+    assert not is_trade_in_request("Não tenho um 16e pra vende, só quero comprar")
