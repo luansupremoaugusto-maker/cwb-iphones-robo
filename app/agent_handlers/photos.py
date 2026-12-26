@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import re
 
+from app.adapters.catalog_cache import _battery_key
+from app.agent_rules.photo_context import photo_option_index
 from app.agent import (
     AgentDecision,
     MAX_PRODUCT_PHOTOS,
@@ -49,6 +51,13 @@ async def _try_product_photos(
     *,
     image_description: str | None = None,
 ) -> AgentDecision | None:
+    option = photo_option_index(text, history)
+    option_rows = re.findall(r"^• .+$", history[-1]["content"], re.M) if option is not None else []
+    if option is not None and len(history) >= 2 and history[-2].get("role") == "user":
+        previous = history[-2].get("content", "")
+        if _is_photo_request(previous):
+            text = previous
+            history = history[:-2]
     if (
         not _is_photo_request(text)
         and not _is_standalone_photo_followup(text, history)
@@ -339,24 +348,25 @@ async def _try_product_photos(
                 selected_by_id[external_id] = item
         return list(selected_by_id.values())
 
+    def photo_option_row(item: Any) -> str:
+        capacity = str(getattr(item, "capacity", None) or "capacidade não informada").strip()
+        color = str(
+            getattr(item, "color", None)
+            or getattr(item, "colors", None)
+            or "cor não informada"
+        ).strip()
+        photo_status = (
+            "fotos cadastradas"
+            if getattr(item, "photo_urls", [])
+            else "fotos a confirmar"
+        )
+        return f"• {capacity} — {color} — {photo_status}"
+
     def ambiguous_reply(items: list[Any]) -> AgentDecision:
         first = items[0]
         model = str(getattr(first, "name", "esse aparelho") or "esse aparelho").strip()
         condition = "novo lacrado" if _is_sealed_item(first) else "seminovo"
-        lines: list[str] = []
-        for item in items:
-            capacity = str(getattr(item, "capacity", None) or "capacidade não informada").strip()
-            color = str(
-                getattr(item, "color", None)
-                or getattr(item, "colors", None)
-                or "cor não informada"
-            ).strip()
-            photo_status = (
-                "fotos cadastradas"
-                if getattr(item, "photo_urls", [])
-                else "fotos a confirmar"
-            )
-            lines.append(f"• {capacity} — {color} — {photo_status}")
+        lines = [photo_option_row(item) for item in items]
         return AgentDecision(
             reply=(
                 f"Encontrei o {model} {condition} em mais de uma opção:\n"
@@ -456,6 +466,10 @@ async def _try_product_photos(
         except Exception:
             return None
     items = [item for item in items if condition_matches(item)]
+    if option is not None:
+        if option >= len(items) or option_rows != [photo_option_row(item) for item in items]:
+            return AgentDecision(reply="Não consegui confirmar essa opção. Qual aparelho você quer ver?", confidence="medium")
+        items = [items[option]]
     if items:
         if photo_model_batch_request:
             photo_rows = [
@@ -527,6 +541,7 @@ async def _try_product_photos(
                 confidence="medium" if failed_lookup else "high",
             )
         if len(items) > 1:
+            battery = _requested_battery_health(current_query)
             capacities = {
                 _capacity_key(getattr(item, "capacity", None) or getattr(item, "name", ""))
                 for item in items
@@ -541,7 +556,21 @@ async def _try_product_photos(
                 len(capacities) == 1
                 and None not in capacities
                 and not any(_is_sealed_item(item) for item in items)
-                and not _has_requested_catalog_color(current_query, items)
+                and (
+                    not _has_requested_catalog_color(current_query, items)
+                    or (
+                        current_color
+                        and all(
+                            _normalize(getattr(item, "color", None) or "") == _normalize(current_color)
+                            and _model_key(item.name) == _model_key(items[0].name)
+                            and (
+                                battery is None
+                                or _battery_key(getattr(item, "battery_health", None)) == battery
+                            )
+                            for item in items
+                        )
+                    )
+                )
                 and len(approved_urls) == sum(
                     len(getattr(item, "photo_urls", []) or []) for item in items
                 )
