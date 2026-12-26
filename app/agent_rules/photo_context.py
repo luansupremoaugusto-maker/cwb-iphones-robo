@@ -230,7 +230,7 @@ def photo_option_index(text, history) -> int | None:
     if not history or history[-1].get("role") != "assistant":
         return None
     prompt = history[-1].get("content", "")
-    if not prompt.endswith("Qual capacidade você quer que eu envie nas fotos?"):
+    if not prompt.endswith(("Qual capacidade você quer que eu envie nas fotos?", "Qual opção você quer ver nas fotos?")):
         return None
     match = re.fullmatch(r"(?:a )?(primeira|segunda|terceira|quarta|quinta)(?: opcao)?", _normalize(text))
     if not match:

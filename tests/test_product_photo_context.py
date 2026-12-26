@@ -2734,6 +2734,14 @@ async def test_midnight_photo_twins(tmp_path, choice, expected):
             )},
         ])
     decision = await agent.respond(choice or request, history=history)
+    if choice:
+        assert not decision.image_urls
+        assert "(ref. " in decision.reply
+        history.extend([
+            {"role": "user", "content": choice},
+            {"role": "assistant", "content": decision.reply},
+        ])
+        decision = await agent.respond(choice, history=history)
     assert decision.product_references == expected, decision
     assert decision.image_urls == [f"https://photos.example/{key}.jpg" for key in expected]
     assert not decision.handoff
@@ -2742,3 +2750,30 @@ async def test_midnight_photo_twins(tmp_path, choice, expected):
         changed = await agent.respond(choice, history=history)
         assert not changed.image_urls
         assert not changed.product_references
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("clarification", [True, False])
+async def test_photo_option_after_clarification_or_price_list(tmp_path, clarification):
+    agent = _build_agent(tmp_path)
+    history = _model_history()
+    request = "quero fotos e preços do iPhone 15 Pro Max seminovo"
+    if clarification:
+        history.extend([
+            {"role": "user", "content": "Pode me mandar fotos"},
+            {"role": "assistant", "content": "Você quer novo ou seminovo?"},
+        ])
+        request = "seminovo"
+    prompt = await agent.respond(request, history=history)
+    assert "Qual capacidade" in prompt.reply, prompt
+    history.extend([
+        {"role": "user", "content": request},
+        {"role": "assistant", "content": prompt.reply},
+    ])
+    assert "256GB" in prompt.reply.split("em mais de uma opção:")[-1].split("• ")[2]
+    selected = await agent.respond("a segunda opção", history=history)
+    assert selected.image_urls == ["https://photos.example/15-pro-max-256.jpg"], selected
+    for item in agent.cache.items:
+        if item.external_id == "9445935":
+            item.external_id = "replacement"
+    changed = await agent.respond("a segunda opção", history=history)
+    assert not changed.image_urls
