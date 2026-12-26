@@ -226,6 +226,27 @@ def _has_photo_request_in_history(
     return False
 
 
+def photo_option_rows(history) -> list[str]:
+    if not history or history[-1].get("role") != "assistant":
+        return []
+    prompt = history[-1].get("content", "")
+    section = re.search(
+        r"em mais de uma opção:\n((?:• [^\n]+\n)+)"
+        r"(?:Qual capacidade você quer que eu envie nas fotos|Qual opção você quer ver nas fotos)\?",
+        prompt,
+    )
+    return section[1].splitlines() if section else []
+
+
+def photo_option_index(text, history) -> int | None:
+    if not photo_option_rows(history):
+        return None
+    match = re.fullmatch(r"(?:a )?(primeira|segunda|terceira|quarta|quinta)(?: opcao)?", _normalize(text))
+    if not match:
+        return None
+    return ("primeira", "segunda", "terceira", "quarta", "quinta").index(match[1])
+
+
 def _is_photo_context_followup(
     text: str,
     history: list[dict[str, str]] | None,
@@ -233,6 +254,8 @@ def _is_photo_context_followup(
     """Keep a previous photo request active while the customer clarifies it."""
     import app.agent as rules
 
+    if photo_option_index(text, history) is not None:
+        return True
     if not _has_photo_request_in_history(history, current_text=text):
         return False
     normalized = _normalize(text)

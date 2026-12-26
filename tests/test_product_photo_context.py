@@ -2687,3 +2687,95 @@ async def test_delivery_only_does_not_resend_photos(tmp_path):
         history=[{"role": "user", "content": "iPhone 15 Pro Max 256GB"}],
     )
     assert "motoboy" in result.reply and not result.image_urls
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("choice, expected", [("", ["one", "two"]), ("a primeira opção", ["one"]), ("a segunda opção", ["two"])])
+async def test_midnight_photo_twins(tmp_path, choice, expected):
+    settings = Settings(google_sheets_enabled=True, mercado_cache_ttl_seconds=60)
+    cache = StoreCatalogCache(
+        EmptyMercadoClient(), settings, cache_path=tmp_path / "inventory.json",
+        sealed_cache=SealedCatalog(),
+    )
+    cache.items = [
+        InventoryItem(
+            external_id=key, name="IPHONE 14", category="Celular",
+            capacity="128GB", color=color, source="mercado_phone",
+            condition="SEMINOVO", availability="Disponível para venda",
+            quantity=1, price_brl=2080.0, battery_health=battery,
+            search_text=f"iphone 14 {color.lower()} 128gb celular seminovo",
+            photo_urls=[f"https://photos.example/{key}.jpg"],
+        )
+        for key, battery, color in [
+            ("one", 94, "MEIA NOITE"), ("other", 92, "MEIA NOITE"),
+            ("two", 94, "MEIA NOITE"), ("blue", 94, "AZUL"),
+        ]
+    ]
+    cache.last_refresh = time.time()
+    agent = AgentService(cache, FAQStore(settings.faq_file), settings, offline=True)
+    history = [
+        {"role": "user", "content": "ola boa tarde\ngostaria de ver os modelos de iPhone 14 que estão disponíveis"},
+        {"role": "assistant", "content": "Encontrei estas opções de IPHONE 14 disponíveis:\n" + "\n".join(
+            f"• IPHONE 14 — MEIA NOITE — 128GB — SEMINOVO — R$ 2.080,00 | Bat: {bat}%"
+            for bat in (94, 92, 94)
+        )},
+        {"role": "user", "content": "estão atendendo ou não?"},
+        {"role": "assistant", "content": "Sim, estamos atendendo online. O escritório fica fechado até 04/01/2027 às 9h."},
+    ]
+    request = "teria fotos do iPhone 14 meia noite 94% de bateria"
+    if choice:
+        history.extend([
+            {"role": "user", "content": request},
+            {"role": "assistant", "content": (
+                "Encontrei o IPHONE 14 seminovo em mais de uma opção:\n"
+                "• 128GB — MEIA NOITE — fotos cadastradas\n"
+                "• 128GB — MEIA NOITE — fotos cadastradas\n"
+                "Qual capacidade você quer que eu envie nas fotos?"
+            )},
+        ])
+    decision = await agent.respond(choice or request, history=history)
+    if choice:
+        assert not decision.image_urls
+        assert "(ref. " in decision.reply
+        history.extend([
+            {"role": "user", "content": choice},
+            {"role": "assistant", "content": decision.reply},
+        ])
+        decision = await agent.respond(choice, history=history)
+    assert decision.product_references == expected, decision
+    assert decision.image_urls == [f"https://photos.example/{key}.jpg" for key in expected]
+    assert not decision.handoff
+    if choice:
+        cache.items = cache.items[1:]
+        changed = await agent.respond(choice, history=history)
+        assert not changed.image_urls
+        assert not changed.product_references
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("clarification", [True, False, "delivery"])
+async def test_photo_option_after_clarification_or_price_list(tmp_path, clarification):
+    agent = _build_agent(tmp_path)
+    history = _model_history()
+    request = "quero fotos e preços do iPhone 15 Pro Max seminovo"
+    if clarification == "delivery":
+        request = "quero fotos do iPhone 15 Pro Max seminovo e informações sobre entrega"
+    elif clarification:
+        history.extend([
+            {"role": "user", "content": "Pode me mandar fotos"},
+            {"role": "assistant", "content": "Você quer novo ou seminovo?"},
+        ])
+        request = "seminovo"
+    prompt = await agent.respond(request, history=history)
+    assert "Qual capacidade" in prompt.reply, prompt
+    history.extend([
+        {"role": "user", "content": request},
+        {"role": "assistant", "content": prompt.reply},
+    ])
+    assert "256GB" in prompt.reply.split("em mais de uma opção:")[-1].split("• ")[2]
+    selected = await agent.respond("a segunda opção", history=history)
+    assert selected.image_urls == ["https://photos.example/15-pro-max-256.jpg"], selected
+    for item in agent.cache.items:
+        if item.external_id == "9445935":
+            item.external_id = "replacement"
+    changed = await agent.respond("a segunda opção", history=history)
+    assert not changed.image_urls

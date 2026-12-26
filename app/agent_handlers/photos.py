@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 
+from app.adapters.catalog_cache import _battery_key
+from app.agent_rules.photo_context import photo_option_index, photo_option_rows
 from app.agent import (
     AgentDecision,
     MAX_PRODUCT_PHOTOS,
@@ -49,6 +52,17 @@ async def _try_product_photos(
     *,
     image_description: str | None = None,
 ) -> AgentDecision | None:
+    option = photo_option_index(text, history)
+    if option is not None:
+        option_rows = photo_option_rows(history)
+        if len(history) < 2 or history[-2].get("role") != "user":
+            return AgentDecision(reply="Qual aparelho você quer ver nas fotos?", confidence="medium")
+        if photo_option_index(history[-2]["content"], history[:-2]) is not None:
+            history = history[:-2]
+            if len(history) < 2 or history[-2].get("role") != "user":
+                return AgentDecision(reply="Qual aparelho você quer ver nas fotos?", confidence="medium")
+        text = history[-2]["content"]
+        history = history[:-2]
     if (
         not _is_photo_request(text)
         and not _is_standalone_photo_followup(text, history)
@@ -339,29 +353,38 @@ async def _try_product_photos(
                 selected_by_id[external_id] = item
         return list(selected_by_id.values())
 
+    def photo_option_row(item: Any) -> str:
+        capacity = str(getattr(item, "capacity", None) or "capacidade não informada").strip()
+        color = str(
+            getattr(item, "color", None)
+            or getattr(item, "colors", None)
+            or "cor não informada"
+        ).strip()
+        photo_status = (
+            "fotos cadastradas"
+            if getattr(item, "photo_urls", [])
+            else "fotos a confirmar"
+        )
+        # Keep a stable public reference without exposing inventory IDs.
+        identity = str(item.external_id).encode()
+        reference = hashlib.sha256(identity).hexdigest()[:12]
+        return f"• {capacity} — {color} — {photo_status} (ref. {reference})"
+
     def ambiguous_reply(items: list[Any]) -> AgentDecision:
         first = items[0]
         model = str(getattr(first, "name", "esse aparelho") or "esse aparelho").strip()
         condition = "novo lacrado" if _is_sealed_item(first) else "seminovo"
-        lines: list[str] = []
-        for item in items:
-            capacity = str(getattr(item, "capacity", None) or "capacidade não informada").strip()
-            color = str(
-                getattr(item, "color", None)
-                or getattr(item, "colors", None)
-                or "cor não informada"
-            ).strip()
-            photo_status = (
-                "fotos cadastradas"
-                if getattr(item, "photo_urls", [])
-                else "fotos a confirmar"
-            )
-            lines.append(f"• {capacity} — {color} — {photo_status}")
+        lines = [photo_option_row(item) for item in items]
+        question = (
+            "Qual opção você quer ver nas fotos?"
+            if len({getattr(item, "capacity", None) for item in items}) == 1
+            else "Qual capacidade você quer que eu envie nas fotos?"
+        )
         return AgentDecision(
             reply=(
                 f"Encontrei o {model} {condition} em mais de uma opção:\n"
                 + "\n".join(lines)
-                + "\nQual capacidade você quer que eu envie nas fotos?"
+                + f"\n{question}"
             ),
             confidence="high",
         )
@@ -456,6 +479,14 @@ async def _try_product_photos(
         except Exception:
             return None
     items = [item for item in items if condition_matches(item)]
+    if option is not None:
+        current_rows = [photo_option_row(item) for item in items]
+        if option_rows == [row.split(" (ref. ")[0] for row in current_rows] and len(items) > 1:
+            # Legacy prompts cannot identify a particular unit. Ask again with references.
+            return ambiguous_reply(items)
+        if option >= len(items) or option_rows != current_rows:
+            return AgentDecision(reply="Não consegui confirmar essa opção. Qual aparelho você quer ver?", confidence="medium")
+        items = [items[option]]
     if items:
         if photo_model_batch_request:
             photo_rows = [
@@ -527,6 +558,7 @@ async def _try_product_photos(
                 confidence="medium" if failed_lookup else "high",
             )
         if len(items) > 1:
+            battery = _requested_battery_health(current_query)
             capacities = {
                 _capacity_key(getattr(item, "capacity", None) or getattr(item, "name", ""))
                 for item in items
@@ -541,7 +573,21 @@ async def _try_product_photos(
                 len(capacities) == 1
                 and None not in capacities
                 and not any(_is_sealed_item(item) for item in items)
-                and not _has_requested_catalog_color(current_query, items)
+                and (
+                    not _has_requested_catalog_color(current_query, items)
+                    or (
+                        current_color
+                        and all(
+                            _normalize(getattr(item, "color", None) or "") == _normalize(current_color)
+                            and _model_key(item.name) == _model_key(items[0].name)
+                            and (
+                                battery is None
+                                or _battery_key(getattr(item, "battery_health", None)) == battery
+                            )
+                            for item in items
+                        )
+                    )
+                )
                 and len(approved_urls) == sum(
                     len(getattr(item, "photo_urls", []) or []) for item in items
                 )
