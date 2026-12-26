@@ -6375,3 +6375,37 @@ def test_buyback_price_excludes_purchase_and_parts():
     assert is_trade_in_request("Vcs pagam quanto no 14 Pro 256 GB?")
     assert not is_trade_in_request("Quanto pago no 15 128GB novo?")
     assert not is_trade_in_request("Vocês pagam quanto na bateria do iPhone 15?")
+
+@pytest.mark.asyncio
+async def test_owned_phone_sale_after_greetings_and_catalog_misroute(tmp_path):
+    settings = Settings(openai_api_key=None, faq_path=str(tmp_path / "faq.yaml"))
+    service = AgentService(
+        InventoryCache(object(), settings, cache_path=tmp_path / "inventory.json"),
+        FAQStore(settings.faq_file), settings, offline=True,
+    )
+    history = [
+        {"role": "user", "content": "Opa"},
+        {"role": "assistant", "content": "Opa! Tudo bem? Como podemos ajudar?"},
+        {"role": "user", "content": "Opa\nBoa tarde"},
+        {"role": "assistant", "content": "Opa! Boa tarde 😊 Como posso te ajudar?"},
+    ]
+    first = "Tenho um 16e pra vende"
+    for message in (first, "Eu tenho um 16e pra vende"):
+        decision = await service.respond(message, history=history)
+        assert decision.reply == TRADE_IN_FORM
+        assert not decision.handoff
+        assert not decision.product_references and not decision.image_urls
+        history.extend([
+            {"role": "user", "content": first},
+            {"role": "assistant", "content": "📋 Lista completa de produtos disponíveis:\n"
+             "📱 Seminovos disponíveis para venda:\nIPHONE 15 PRO"},
+        ])
+
+
+def test_owned_phone_sale_requires_ownership_and_device():
+    assert is_trade_in_request("Tenho um 16e pra vender")
+    assert is_trade_in_request("Possuo um 15 Pro Max 256GB para vender")
+    assert is_trade_in_request("Tenho um celular pra vende")
+    assert not is_trade_in_request("Vocês têm um 16e pra vende?")
+    assert not is_trade_in_request("Tenho uma capa de 16e pra vende")
+    assert not is_trade_in_request("Tenho 16 anos pra vender")
