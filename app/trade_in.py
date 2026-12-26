@@ -1745,6 +1745,19 @@ def is_trade_in_request(text: str | None) -> bool:
         normalized,
     ):
         return True
+    # "Tenho um 16e pra vende" can omit both the brand and the final r.
+    # Bind ownership directly to the phone so a case or a stock question
+    # mentioning the same model cannot trigger the evaluation form.
+    if re.search(
+        r"\b(?:tenho|possuo|estou com|to com) (?:(?:um|o|meu) )?"
+        r"(?:(?:celular|aparelho|iphone) )?"
+        r"(?:(?:[6-9]|1[0-9])(?: ?(?:pro ?max|pro|plus|mini|air|e))?|xr|xs(?: max)?|se|"
+        r"celular|aparelho|iphone)(?: (?:de )?\d{1,4} ?(?:gb|tb))? "
+        r"(?:pra|para) vender?\b",
+        normalized,
+    ) and not _NON_APPLE_RE.search(normalized):
+        sale = re.sub(r"\b(pra|para) vende\b", r"\1 vender", normalized)
+        return not _NEGATION_RE.search(sale)
     if _PERSONAL_PHONE_EXCHANGE_RE.fullmatch(normalized.rstrip(".!? ")):
         return True
     if re.search(r"\b(?:nao quero|so quero|s[oó] quero)\s+comprar\b", normalized):
