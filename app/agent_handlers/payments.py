@@ -504,6 +504,25 @@ async def _try_installment_unit_selection(
     if query is None:
         query = _catalog_price_unit_selection_query(text, history)
     if not query:
+        # Older prompts may list two identical offers. Keep their order for
+        # ordinal replies, but treat matching battery rows as one quote.
+        rows = [
+            option
+            for line in history[-1]["content"].splitlines()
+            for option in _quoted_iphone_options(line)
+        ]
+        choice = _normalize(text).strip(" ?!.")
+        ordinal = re.fullmatch(r"(?:a )?(primeira|segunda|terceira)(?: opcao)?", choice)
+        if ordinal:
+            index = ("primeira", "segunda", "terceira").index(ordinal[1])
+            if index < len(rows):
+                query = rows[index][1]
+        elif re.fullmatch(r"\d{1,3}\s*%", choice):
+            battery = int(choice.rstrip("%"))
+            matches = {row for _, row, _ in rows if _requested_battery_health(row) == battery}
+            if len(matches) == 1:
+                query = matches.pop()
+    if not query:
         return None
 
     method = getattr(self.cache, "simulate_all_installments", None)

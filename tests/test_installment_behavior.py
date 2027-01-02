@@ -3169,3 +3169,56 @@ async def test_variant_switch(tmp_path, first, second, followup):
     assert not result.handoff and not result.image_urls
     for count in range(1, 19):
         assert f"\n{count}x de R$" in result.reply
+
+
+@pytest.mark.asyncio
+async def test_same_price_iphone_simulation_during_recess(tmp_path, monkeypatch):
+    monkeypatch.setattr("app.agent._office_recess", lambda: True)
+    cache, settings = build_cache(tmp_path)
+    cache.sealed_cache.items = []
+    cache.items = [
+        InventoryItem(
+            external_id=f"unit-{i}", name="iPhone 14", category="Celular",
+            capacity="128 GB", color="Meia-noite", condition="seminovo",
+            availability="Disponível", quantity=1, price_brl=2080,
+            battery_health=battery, source="mercado_phone",
+            search_text=f"iphone 14 meia noite 128 gb seminovo bateria {battery}",
+        )
+        for i, battery in enumerate((94, 92, 94))
+    ]
+    agent = AgentService(cache, FAQStore(settings.faq_file), settings, offline=True)
+    history = []
+
+    async def turn(text):
+        decision = await agent.respond(text, history=history.copy())
+        history.extend([
+            {"role": "user", "content": text},
+            {"role": "assistant", "content": decision.reply},
+        ])
+        return decision
+
+    await turn("Vi o iPhone 14 no Instagram, qual o preço?")
+    await turn("Esse preço é parcelado? Ou no Pix")
+    quote = await turn("E no parcelado ficaria quantos?")
+    assert "18x de R$" in quote.reply
+    assert "2.080" in quote.reply and "04/01" in quote.reply
+    assert not quote.handoff
+
+    # Recover an ongoing conversation started before the fix.
+    options = (
+        "• iPhone 14 — Meia-noite — 128 GB — bateria 94% — R$ 2.080,00\n"
+        "• iPhone 14 — Meia-noite — 128 GB — bateria 94% — R$ 2.080,00\n"
+        "Qual delas você quer simular?"
+    )
+    for selection in ("94%", "Simular o parcelamento", "Primeira opção"):
+        recovered = await agent.respond(
+            selection, history=[*history[:-1], {"role": "assistant", "content": options}]
+        )
+        assert "18x de R$" in recovered.reply, (selection, recovered.reply)
+        assert not recovered.handoff
+
+    # A fourth price outside the three displayed rows must still block
+    # automatic simulation, even if the batteries and model are identical.
+    cache.items.append(cache.items[0].model_copy(update={"external_id": "other", "price_brl": 2190}))
+    mixed = await cache.simulate_all_installments("iPhone 14 128 GB seminovo")
+    assert mixed.get("ambiguo") and not mixed["encontrado"]

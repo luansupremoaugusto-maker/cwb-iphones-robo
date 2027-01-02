@@ -25,6 +25,7 @@ from app.agent import (
     _requested_catalog_colors,
     standalone_greeting,
 )
+from app.agent_rules.store import DELIVERY_PIX, _office_recess
 from app.safety import protect_customer_decision
 from app.schemas import AgentDecision
 from app.trade_in import (
@@ -103,6 +104,24 @@ async def route_priority(self, text, history, image_description, quoted_offer) -
             return AgentDecision(reply="Tudo bem. Não vou enviar mais fotos.", confidence="high")
 
         photographed_product = _recent_photographed_product(history)
+        if re.search(
+            r"\b(?:ver|conferir|olhar) (?:(?:o|esse|este) )?(?:iphone|aparelho|celular) "
+            r"(?:pessoalmente )?antes de (?:pagar|fazer o pix)\b",
+            normalized_text,
+        ):
+            device = "o aparelho das fotos" if photographed_product else "o aparelho"
+            reopening = (
+                " Estamos em recesso e voltamos a atender presencialmente em 04/01/2027 às 9h."
+                if _office_recess() else ""
+            )
+            inspection = (
+                f"No escritório, com horário marcado, você pode ver {device} antes de pagar."
+                f"{reopening} {DELIVERY_PIX}"
+            )
+            visit = self._try_visit_scheduling(text, history)
+            if visit:
+                return visit.model_copy(update={"reply": f"{visit.reply}\n\n{inspection}"})
+            return AgentDecision(reply=inspection, confidence="high")
         if photographed_product and re.fullmatch(
             r"(?:misericordia[,! ]+)?nao para mais[.!?]*", normalized_text
         ):

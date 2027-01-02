@@ -1560,11 +1560,9 @@ class StoreCatalogCache(InventoryCache):
             candidate_query,
             flags=re.IGNORECASE,
         ).strip()
-        candidates = [
-            item
-            for item in await self.search(candidate_query, limit=10)
-            if item.price_brl is not None
-        ]
+        search_limit = 10
+        results = await self.search(candidate_query, limit=search_limit)
+        candidates = [item for item in results if item.price_brl is not None]
         if condition_override:
             candidates = [
                 item
@@ -1668,6 +1666,14 @@ class StoreCatalogCache(InventoryCache):
         unique_best = {
             str(getattr(item, "external_id", "")): item for item in best_candidates
         }
+
+        # Installments depend on price, not the physical unit. Compare the
+        # entire result before truncating ambiguous options for display.
+        if len(unique_best) > 1 and len(results) < search_limit and len({
+            (item.name, item.capacity, item.condition, item.source, item.price_brl)
+            for item in candidates
+        }) == 1:
+            return best_candidates[0], None
 
         if condition_pair or len(unique_best) > 1:
             return None, {
