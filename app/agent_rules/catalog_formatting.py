@@ -7,6 +7,7 @@ from app.agent import (
     _is_made_to_order_sealed_item,
     _is_sealed_item,
     _normalize,
+    _office_recess,
     format_brl,
     re,
     sort_capacity_variants,
@@ -152,15 +153,7 @@ def _format_product_availability(
             formatted_lines.extend(["", heading])
             formatted_lines.extend(item_line(item) for item in group)
         if groups[-1][1]:
-            formatted_lines.extend(
-                [
-                    "",
-                    "O prazo dos lacrados por encomenda é de 1 semana. A retirada pode ser "
-                    "feita pessoalmente no escritório, com horário marcado e pagamento na hora. "
-                    "Para envio, inclusive "
-                    "por motoboy ou Sedex, o pagamento deve ser antecipado antes do despacho.",
-                ]
-            )
+            formatted_lines.extend(["", _sealed_order_terms()])
         if installment_budget is not None:
             formatted_lines.extend(
                 [
@@ -318,12 +311,16 @@ def _format_available_products(
     if lacrados:
         lines.extend(["", "📦 Novos lacrados por encomenda:"])
         lines.extend(grouped_lines(lacrados))
-        lines.append(
-            "\nO prazo dos lacrados por encomenda é de 1 semana. A retirada pode ser "
-            "feita pessoalmente no escritório, com horário marcado e pagamento na hora. "
-            "Para envio, inclusive "
-            "por motoboy ou Sedex, o pagamento deve ser antecipado antes do despacho."
-        )
+        lines.extend(["", _sealed_order_terms()])
     if not seminovos and not lacrados_pronta_entrega and not lacrados:
         return "No momento não localizei modelos disponíveis para informar. Vou encaminhar para um atendente confirmar."
     return "\n".join(lines)
+
+
+def _sealed_order_terms() -> str:
+    pickup = "somente a partir de 04/01/2027 às 9h, " if _office_recess() else ""
+    return (
+        "O prazo dos lacrados por encomenda é de 1 semana. A retirada pode ser "
+        f"feita pessoalmente no escritório, {pickup}com horário marcado e pagamento na hora. "
+        "Para envio, inclusive por motoboy ou Sedex, o pagamento deve ser antecipado antes do despacho."
+    )

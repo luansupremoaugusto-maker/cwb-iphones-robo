@@ -504,6 +504,8 @@ def _is_full_installment_request(text: str) -> bool:
         return False
     if re.search(r"\b(?:[1-9]|1[0-8])\s*x\b", normalized):
         return False
+    if re.search(r"\b(?:no )?parcelado (?:fica|ficaria|sai|sairia) quantos?\b", normalized):
+        return True
     phrases = (
         "como fica o parcelamento",
         "como funciona o parcelamento",

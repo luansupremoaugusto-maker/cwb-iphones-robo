@@ -663,7 +663,15 @@ async def _try_warranty(
             _has_product_reference(_normalize(message))
             for message in previous_user_messages[-3:]
         )
-        if has_product_context:
+        last_offer = next(
+            (item.get("content", "") for item in reversed(history or []) if item.get("role") == "assistant"),
+            "",
+        )
+        mixed_catalog = (
+            "📱 Seminovos" in last_offer and "📦" in last_offer
+            and not _has_product_reference(normalized)
+        )
+        if has_product_context and not mixed_catalog:
             try:
                 items = await self.cache.search(
                     _installment_context_query(text, history),
