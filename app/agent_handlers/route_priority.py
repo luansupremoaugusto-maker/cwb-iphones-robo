@@ -114,13 +114,14 @@ async def route_priority(self, text, history, image_description, quoted_offer) -
                 " Estamos em recesso e voltamos a atender presencialmente em 04/01/2027 às 9h."
                 if _office_recess() else ""
             )
-            return AgentDecision(
-                reply=(
-                    f"No escritório, com horário marcado, você pode ver {device} antes de pagar."
-                    f"{reopening} {DELIVERY_PIX}"
-                ),
-                confidence="high",
+            inspection = (
+                f"No escritório, com horário marcado, você pode ver {device} antes de pagar."
+                f"{reopening} {DELIVERY_PIX}"
             )
+            visit = self._try_visit_scheduling(text, history)
+            if visit:
+                return visit.model_copy(update={"reply": f"{visit.reply}\n\n{inspection}"})
+            return AgentDecision(reply=inspection, confidence="high")
         if photographed_product and re.fullmatch(
             r"(?:misericordia[,! ]+)?nao para mais[.!?]*", normalized_text
         ):

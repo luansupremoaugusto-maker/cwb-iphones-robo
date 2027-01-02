@@ -40,3 +40,15 @@ async def test_inspection_after_reopening_without_photo(tmp_path, monkeypatch):
     assert "recesso" not in decision.reply
     assert "fotos" not in decision.reply
     assert not decision.handoff
+
+
+@pytest.mark.asyncio
+async def test_inspection_with_scheduling(tmp_path, monkeypatch):
+    now = datetime(2027, 1, 4, 9, tzinfo=ZoneInfo("America/Sao_Paulo"))
+    monkeypatch.setattr(agent_module, "_store_now", lambda: now)
+    decision = await build_agent(tmp_path).respond(
+        "Posso agendar amanhã às 10h para ver o aparelho antes de pagar?"
+    )
+    assert decision.handoff, decision.reply
+    assert "05/01" in decision.reply
+    assert "antes de pagar" in decision.reply
